@@ -43,9 +43,10 @@ configure_container_storage() {
         return 1
     fi
 
-    # All callers supply the helper next to this script.
+    # Image builds pass the helper path; other callers supply it beside this script.
     local -r script_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-    python3 "${script_dir}/merge_storage_config.py" "${vendor_dir}" "${config_dir}"
+    python3 "${USHIFT_STORAGE_MERGE_SCRIPT:-${script_dir}/merge_storage_config.py}" \
+        "${vendor_dir}" "${config_dir}"
 }
 
 #

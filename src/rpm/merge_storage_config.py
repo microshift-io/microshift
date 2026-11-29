@@ -211,6 +211,11 @@ def configure(vendor, local):
         try:
             with source.open("rb") as stream:
                 data = tomllib.load(stream)
+        except FileNotFoundError:
+            # Keep basename masking even when the selected drop-in disappears.
+            if source != base:
+                continue
+            fail(f"cannot read {source}: file not found")
         except OSError as error:
             fail(f"cannot read {source}: {error}")
         except tomllib.TOMLDecodeError as error:
