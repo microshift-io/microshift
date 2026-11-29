@@ -57,6 +57,14 @@ sudo ./src/rpm/postinstall.sh
 sudo systemctl start microshift.service
 ```
 
+Note that `postinstall.sh` also adapts the container configuration for older
+CRI-O versions on distributions that ship `containers-common` 6.0+ (CentOS
+Stream 10). It copies the signature policy and `registries.d` defaults from
+`/usr/share/containers` to `/etc/containers` and generates a single
+`/etc/containers/storage.conf` from the split vendor defaults, so that
+settings such as `metacopy` and the additional image store are not lost.
+An existing `/etc/containers/storage.conf` is never modified.
+
 Verify that all the MicroShift pods are up and running successfully.
 
 ```bash

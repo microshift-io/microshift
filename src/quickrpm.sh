@@ -82,17 +82,6 @@ function install_microshift_packages() {
     # RPM, which is not necessary when microshift-kindnet RPM is installed.
     dnf install -y --setopt=install_weak_deps=False \
         microshift microshift-kindnet microshift-topolvm
-
-    # shellcheck disable=SC1091
-    source /etc/os-release
-    if [ "${ID}" == "fedora" ]; then
-        # Fedora doesn't have old packages - downgrading greenboot is not possible.
-        return 0
-    fi
-
-    # Pin the greenboot package to 0.15.z until the following issue is resolved:
-    # https://github.com/fedora-iot/greenboot-rs/issues/132
-    dnf install -y 'greenboot-0.15.*'
 }
 
 function install_rpms_copr() {
@@ -168,6 +157,7 @@ check_prerequisites
 centos10_cni_plugins
 download_script create_repos.sh
 download_script postinstall.sh
+download_script merge_storage_config.py
 
 case "${RPM_SOURCE}" in
 github)

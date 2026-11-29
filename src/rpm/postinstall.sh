@@ -26,6 +26,28 @@ install_cni_plugins() {
     rm -f "/tmp/${CNP_PKG}"
 }
 
+# Flatten split storage defaults only when no local configuration exists.
+configure_container_storage() {
+    local -r vendor_dir=/usr/share/containers
+    local -r config_dir=/etc/containers
+
+    if [ -f "${config_dir}/storage.conf" ] || [ ! -f "${vendor_dir}/storage.conf" ]; then
+        return 0
+    fi
+    if [ ! -d "${vendor_dir}/storage.conf.d" ] && [ ! -d "${vendor_dir}/storage.rootful.conf.d" ]; then
+        return 0
+    fi
+
+    if ! command -v python3 &>/dev/null; then
+        echo "ERROR: python3 is required to configure container storage" >&2
+        return 1
+    fi
+
+    # All callers supply the helper next to this script.
+    local -r script_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+    python3 "${script_dir}/merge_storage_config.py" "${vendor_dir}" "${config_dir}"
+}
+
 #
 # Main
 #
@@ -48,6 +70,8 @@ for f in /usr/share/containers/registries.d/*.yaml; do
         cp "${f}" /etc/containers/registries.d/
     fi
 done
+
+configure_container_storage
 
 # Configure network and add some useful utilities
 dnf install -y firewalld jq bash-completion
