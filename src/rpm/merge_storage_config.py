@@ -2,13 +2,10 @@
 """Flatten containers-common v6 split storage configuration for older CRI-O.
 
 Merge the vendor base and rootful drop-ins using storage v1.63 precedence,
-without replacing an existing local storage.conf. Requires Python 3.11+
+without replacing an existing output file. Requires Python 3.11+
 (tomllib) or the tomli package; no network access or package installation.
 
-Append-enabled arrays are rejected because newer consumers would reapply
-drop-ins to the generated file.
-
-Usage: merge_storage_config.py VENDOR_DIR CONFIG_DIR
+Usage: merge_storage_config.py VENDOR_DIR CONFIG_DIR OUTPUT_FILE
 """
 
 import os
@@ -27,7 +24,7 @@ except ModuleNotFoundError:  # Python < 3.11
 
 # Fields parsed as attributed string arrays by containers/storage v1.63
 # (go.podman.io/storage/pkg/configfile.Slice). Older readers only accept
-# plain string arrays, so append=false is stripped and append=true rejected.
+# plain string arrays, so attributes are resolved during merging.
 ATTRIBUTED_ARRAYS = {
     ("storage", "driver_priority"),
     ("storage", "options", "additionalimagestores"),
@@ -72,30 +69,30 @@ def collect_dropins(vendor, local):
     return [files[name] for name in sorted(files)]
 
 
-def merge_tree(target, incoming, path, source):
+def merge_tree(target, incoming, state, path, source):
     """Merge one parsed configuration file into the accumulated config."""
     for key, value in incoming.items():
         current = path + (key,)
         location = f"{source}: {'.'.join(current)}"
         if current in ATTRIBUTED_ARRAYS:
-            target[key] = normalize_array(value, location)
+            target[key] = merge_array(target.get(key, []), value, state, current, location)
         elif isinstance(value, dict):
             existing = target.get(key)
             if existing is not None and not isinstance(existing, dict):
                 fail(f"conflicting table: {location}")
-            merge_tree(target.setdefault(key, {}), value, current, source)
+            merge_tree(target.setdefault(key, {}), value, state, current, source)
         else:
             if isinstance(target.get(key), dict):
                 fail(f"conflicting value for table: {location}")
             target[key] = value
 
 
-def normalize_array(value, location):
-    """Strip array attributes that cannot be passed to older readers."""
+def merge_array(existing, value, state, field, location):
+    """Resolve sticky append attributes into a legacy-compatible string array."""
     if not isinstance(value, list):
         fail(f"expected an array: {location}")
     items = []
-    append = None
+    append = state.get(field, False)
     for item in value:
         if isinstance(item, str):
             items.append(item)
@@ -104,10 +101,8 @@ def normalize_array(value, location):
             append = item["append"]
         else:
             fail(f"invalid array item: {location} ({item!r})")
-    if append:
-        fail(f"append=true is unsupported in shared storage configuration: "
-             f"{location}; newer consumers would reapply the drop-ins")
-    return items
+    state[field] = append
+    return existing + items if append else items
 
 
 #
@@ -188,9 +183,8 @@ def dumps(config):
     return "\n".join(lines) + "\n"
 
 
-def configure(vendor, local):
-    """Generate the local storage.conf from the split vendor defaults."""
-    destination = local / "storage.conf"
+def configure(vendor, local, destination):
+    """Generate a private CRI-O storage file from the split vendor defaults."""
     if existing_config(destination):
         return
 
@@ -207,6 +201,7 @@ def configure(vendor, local):
         return
 
     config = {}
+    state = {}
     for source in sources:
         try:
             with source.open("rb") as stream:
@@ -220,17 +215,17 @@ def configure(vendor, local):
             fail(f"cannot read {source}: {error}")
         except tomllib.TOMLDecodeError as error:
             fail(f"invalid TOML in {source}: {error}")
-        merge_tree(config, data, (), source)
+        merge_tree(config, data, state, (), source)
 
     content = GENERATED_HEADER + dumps(config)
     if tomllib.loads(content) != config:
         fail("generated storage configuration failed validation")
 
-    local.mkdir(parents=True, exist_ok=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     # A private temporary directory handles cleanup on both success and
     # failure. Publishing with link() is atomic and never replaces a path
     # that appeared concurrently.
-    with tempfile.TemporaryDirectory(dir=local, prefix=".storage.conf.") as directory:
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".storage.conf.") as directory:
         temporary = Path(directory) / "storage.conf"
         temporary.write_text(content, encoding="utf-8")
         temporary.chmod(0o644)
@@ -241,14 +236,14 @@ def configure(vendor, local):
 
 
 def main(argv):
-    if len(argv) != 3:
-        print(f"Usage: {Path(argv[0]).name} VENDOR_DIR CONFIG_DIR", file=sys.stderr)
+    if len(argv) != 4:
+        print(f"Usage: {Path(argv[0]).name} VENDOR_DIR CONFIG_DIR OUTPUT_FILE", file=sys.stderr)
         return 2
     if tomllib is None:
         print("ERROR: Python 3.11+ (tomllib) or the tomli package is required "
               "to flatten the container storage configuration", file=sys.stderr)
         return 1
-    configure(Path(argv[1]), Path(argv[2]))
+    configure(Path(argv[1]), Path(argv[2]), Path(argv[3]))
     return 0
 
 
