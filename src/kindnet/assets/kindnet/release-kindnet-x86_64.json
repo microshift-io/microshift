@@ -1,0 +1,5 @@
+{
+  "images": {
+    "kindnet": "docker.io/kindest/kindnetd@sha256:6f2d9f57548aaca08e674bc35b2a53653cd84af18b26b1a99234d59cd5e548c2"
+  }
+}

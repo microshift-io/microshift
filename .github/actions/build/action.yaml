@@ -1,0 +1,193 @@
+name: build-microshift
+description: Reusable action to build MicroShift RPMs and container images
+
+inputs:
+  ushift-gitref:
+    description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+    required: true
+  okd-version-tag:
+    description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
+    required: true
+  bootc-image-url:
+    description: Base Bootc image URL used in `make image` command
+    required: false
+    default: quay.io/centos-bootc/centos-bootc
+  bootc-image-tag:
+    description: Base Bootc image tag used in `make image` command
+    required: false
+    default: stream9
+  isolated-network:
+    description: Build and test the isolated network container image
+    required: false
+    default: 0
+  ovnk-networking:
+    description: Use OVN-K networking
+    required: false
+    default: 0
+  with-multus:
+    description: Enable Multus CNI
+    required: false
+    default: 0
+  node-count:
+    description: Number of nodes in the MicroShift cluster
+    required: false
+    default: 1
+  build:
+    description: Types of artifacts to build (all, packages, bootc-image)
+    required: false
+    default: all
+  skip-prebuild:
+    description: Skip the prebuild step
+    required: false
+    default: false
+
+runs:
+  using: "composite"
+  steps:
+    - name: Collect debug information before the build
+      if: always()
+      uses: ./.github/actions/debug-info
+
+    - name: Prepare the build and run environment
+      if: inputs.skip-prebuild == 'false'
+      uses: ./.github/actions/prebuild
+
+    - name: Build MicroShift RPMs
+      if: contains(fromJSON('["all", "packages"]'), inputs.build)
+      shell: bash
+      run: |
+        # See https://github.com/microshift-io/microshift/blob/main/docs/build.md
+        # for more information about the build process.
+
+        # Run the RPM build process.
+        cd ${GITHUB_WORKSPACE}/
+        make rpm \
+          USHIFT_GITREF="${{ inputs.ushift-gitref }}" \
+          OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
+          RPM_OUTDIR=/mnt/rpms
+
+    - name: Pull the bootc base image
+      if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+      shell: bash
+      env:
+        BOOTC_IMAGE_URL: ${{ inputs.bootc-image-url }}
+        BOOTC_IMAGE_TAG: ${{ inputs.bootc-image-tag }}
+      run: |
+        # Pull the base image in a separate step with retries. The registry CDN
+        # intermittently drops connections mid-transfer ('unexpected EOF'),
+        # which fails the whole image build with no chance to recover.
+        readonly attempts=3
+        image="${BOOTC_IMAGE_URL}:${BOOTC_IMAGE_TAG}"
+
+        for i in $(seq "${attempts}") ; do
+          if sudo podman pull "${image}" ; then
+            exit 0
+          fi
+          # Do not wait after the last attempt, the step fails right away
+          if [ "${i}" -lt "${attempts}" ] ; then
+            echo "WARNING: Failed to pull '${image}' (attempt ${i}), retrying in 30s"
+            sleep 30
+          fi
+        done
+        echo "ERROR: Failed to pull '${image}' after ${attempts} attempts"
+        exit 1
+
+    - name: Build MicroShift bootc container image
+      if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+      shell: bash
+      run: |
+        # See https://github.com/microshift-io/microshift/blob/main/docs/build.md
+        # for more information about the build process.
+
+        # Run the container image build process.
+        cd ${GITHUB_WORKSPACE}/
+
+        # Adjust the make options based on the inputs
+        make_opts=()
+        [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("EMBED_CONTAINER_IMAGES=1")
+        [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("EMBED_TEST_IMAGE=1")
+        [ "${{ inputs.ovnk-networking }}"  = "1" ] && make_opts+=("WITH_KINDNET=0")
+        [ "${{ inputs.with-multus }}"     = "1" ] && make_opts+=("WITH_MULTUS=1")
+
+        make image \
+          BOOTC_IMAGE_URL="${{ inputs.bootc-image-url }}" \
+          BOOTC_IMAGE_TAG="${{ inputs.bootc-image-tag }}" \
+          OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
+          "${make_opts[@]}"
+
+    - name: Run a test to verify that MicroShift is functioning properly
+      if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+      shell: bash
+      run: |
+        # See https://github.com/microshift-io/microshift/blob/main/docs/run.md
+        # for more information about the run process.
+
+        # Adjust the make options based on the inputs
+        make_opts=()
+        [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("ISOLATED_NETWORK=1")
+
+        # Run the MicroShift container
+        make run ${make_opts[@]}
+
+        # Start-stop test with readiness check
+        make run-ready
+        make run-healthy
+
+        network_mode=online
+        [ "${{ inputs.isolated-network }}" = "1" ] && network_mode=offline
+        WITH_MULTUS="${{ inputs.with-multus }}" \
+          ./src/network_smoke_test.sh "${network_mode}"
+
+        # Run a test to verify that TopoLVM is functioning properly (skip in isolated-network mode)
+        if [ "${{ inputs.isolated-network }}" != "1" ]; then
+          make env "CMD=./src/topolvm/tests/createWorkloads.sh"
+        fi
+        for i in $(seq 2 ${{ inputs.node-count }}); do
+          make add-node
+        done
+
+        make run-healthy
+        make stop
+
+    # Uncomment this to enable tmate-debug on failure
+    # - name: Pause and open tmate debug session
+    #   if: failure()
+    #   uses: ./.github/actions/tmate-debug
+
+    - name: Collect debug information after the build
+      if: always()
+      uses: ./.github/actions/debug-info
+
+    - name: Collect MicroShift container sos-report on failure
+      if: failure()
+      uses: ./.github/actions/sos-report
+
+    - name: Clean up the MicroShift test cluster
+      if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+      shell: bash
+      run: |
+        make clean
+
+        all_containers="$(sudo podman ps -a --format '{{.Names}}')" && containers_status=0 || containers_status=$?
+        if [ "${containers_status}" -ne 0 ]; then
+          echo "ERROR: Failed to inspect containers after cleanup"
+          exit 1
+        fi
+        remaining_containers="$(grep -E '^microshift-okd-[0-9]+$' <<<"${all_containers}" || true)"
+        if [ -n "${remaining_containers}" ]; then
+          echo "ERROR: MicroShift test containers remain after cleanup:"
+          echo "${remaining_containers}"
+          exit 1
+        fi
+        set +e
+        sudo podman network exists microshift-okd-multinode
+        network_status=$?
+        set -e
+        if [ "${network_status}" -eq 0 ]; then
+          echo "ERROR: Podman network 'microshift-okd-multinode' remains after cleanup"
+          exit 1
+        fi
+        if [ "${network_status}" -ne 1 ]; then
+          echo "ERROR: Failed to inspect Podman network after cleanup"
+          exit "${network_status}"
+        fi

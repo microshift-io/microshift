@@ -1,0 +1,111 @@
+name: build-deb-packages
+description: Reusable action to build MicroShift Debian packages
+
+inputs:
+  ushift-gitref:
+    description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+    required: true
+  okd-version-tag:
+    description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
+    required: true
+  build-rpms:
+    description: Build MicroShift RPM packages
+    required: false
+    default: true
+
+runs:
+  using: "composite"
+  steps:
+    - name: Detect the CPU architecture
+      id: detect-cpu-arch
+      uses: ./.github/actions/arch
+
+    - name: Collect debug information before the build
+      if: always()
+      uses: ./.github/actions/debug-info
+
+    # Only prepare the build and run environment if the RPM packages are built.
+    # If RPM packages were built elsewhere, the environment is already prepared.
+    - name: Prepare the build and run environment
+      if: ${{ inputs.build-rpms == 'true' }}
+      uses: ./.github/actions/prebuild
+
+    - name: Build MicroShift RPMs
+      if: ${{ inputs.build-rpms == 'true' }}
+      shell: bash
+      run: |
+        # See https://github.com/microshift-io/microshift/blob/main/docs/build.md
+        # for more information about the build process.
+
+        # Run the RPM build process.
+        cd ${GITHUB_WORKSPACE}/
+        make rpm \
+          USHIFT_GITREF=${{ inputs.ushift-gitref }} \
+          OKD_VERSION_TAG=${{ inputs.okd-version-tag }} \
+          RPM_OUTDIR=/mnt/rpms
+
+    - name: Convert the MicroShift RPMs to Debian packages
+      shell: bash
+      run: |
+        make rpm-to-deb RPM_OUTDIR=/mnt/rpms
+
+    - name: Install the MicroShift Debian packages
+      shell: bash
+      run: |
+        sudo ./src/deb/install.sh /mnt/rpms/deb
+
+    - name: Start the MicroShift service
+      shell: bash
+      run: |
+        ./src/cluster_manager.sh topolvm-create || exit 1
+        sudo systemctl start --no-block microshift.service
+
+    - name: Run a test to verify that MicroShift is functioning properly
+      shell: bash
+      run: |
+        echo "Waiting 5m for the MicroShift service to be ready"
+        for _ in $(seq 60); do
+            if sudo systemctl -q is-active microshift.service ; then
+                printf "\nOK\n"
+                break
+            fi
+            echo -n "." && sleep 5
+        done
+        if ! sudo systemctl -q is-active microshift.service ; then
+            printf "\nFAILED\n" && exit 1
+        fi
+
+        # Storage deployments and daemonsets are last to become ready, so it is
+        # a good indicator of the MicroShift service being healthy
+        echo "Waiting 15m for the MicroShift service to be healthy"
+        if ! sudo microshift healthcheck -v=2 --timeout="900s" --custom \
+              '{"topolvm-system":{"deployments": ["topolvm-controller"], "daemonsets": ["topolvm-node"]}}'; then
+          echo "ERROR: Failed to verify that the MicroShift service is healthy"
+          exit 1
+        fi
+
+    - name: Cleanup the MicroShift data and packages
+      shell: bash
+      run: |
+        echo y | sudo microshift-cleanup-data --all
+        sudo apt purge -y 'microshift*'
+
+        if sudo apt list | grep -Eq ^microshift ; then
+          echo "ERROR: Failed to purge the MicroShift packages"
+          exit 1
+        fi
+
+    # Uncomment this to enable tmate-debug on failure
+    # - name: Pause and open tmate debug session
+    #   if: failure()
+    #   uses: ./.github/actions/tmate-debug
+
+    - name: Collect debug information after the build
+      if: always()
+      uses: ./.github/actions/debug-info
+
+    - name: Collect sos-report for MicroShift
+      if: failure()
+      uses: ./.github/actions/sos-report
+      with:
+        collect-on-host: true
