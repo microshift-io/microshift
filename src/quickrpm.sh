@@ -157,6 +157,7 @@ check_prerequisites
 centos10_cni_plugins
 download_script create_repos.sh
 download_script postinstall.sh
+download_script merge_storage_config.py
 
 case "${RPM_SOURCE}" in
 github)
