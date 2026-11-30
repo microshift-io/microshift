@@ -25,7 +25,7 @@ The following options can be specified in the make command line using the `NAME=
 | Name            | Required | Default  | Comments |
 |-----------------|----------|----------|----------|
 | USHIFT_GITREF   | no       | main     | [MicroShift repository branches](https://github.com/openshift/microshift/branches) |
-| OKD_VERSION_TAG | no       | latest   | [OKD version tags](https://quay.io/repository/okd/scos-release?tab=tags) |
+| OKD_VERSION_TAG | no       | latest   | [OKD version tags](https://quay.io/repository/okd/scos-release?tab=tags), the same for all architectures |
 | SRPM_WORKDIR    | no       | /tmp/... | SRPM repository output directory |
 
 The `main` MicroShift repository branch and the latest OKD version tag
@@ -48,7 +48,22 @@ SRPMs are available in '/tmp/microshift-srpms-1tzW3h'
 Notes:
 - The MicroShift repository branch and the OKD version tag used to build the
   SRPM can be overridden by specifying `USHIFT_GITREF` and `OKD_VERSION_TAG`
-  make command line arguments.
+  make command line arguments. The same OKD version is used for all
+  architectures, while the OKD release image repositories differ per
+  architecture and can be overridden individually. For example, the
+  `aarch64` repository can be pointed at the upstream
+  [quay.io/okd/scos-release](https://quay.io/repository/okd/scos-release)
+  repository to test an upstream release that provides `arm64` payloads:
+  ```bash
+  # Set VALIDATED_OKD_VERSION to the upstream version being tested.
+  make rpm OKD_VERSION_TAG="${VALIDATED_OKD_VERSION:?Set the upstream version to test}" \
+    OKD_RELEASE_IMAGE_AARCH64=quay.io/okd/scos-release
+  ```
+  Default version discovery still queries the custom GHCR ARM64 repository,
+  so upstream testing requires an explicit version.
+  Note that an OKD release advertising an `arm64` payload does not by itself
+  guarantee that the MicroShift components work on that architecture; the
+  resulting build still needs to be validated.
 - The path to the `SRPM_WORKDIR` directory (either temporary or specified in
   the `make srpm` command line) is displayed in the end of the build procedure.
 
