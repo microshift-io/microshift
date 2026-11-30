@@ -70,6 +70,8 @@ jobs:
 
   build-rpms:
     runs-on: ubuntu-24.04
+    outputs:
+      okd-version-tag: ${{ steps.detect-okd-version.outputs.okd-version-tag }}
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
@@ -170,8 +172,8 @@ jobs:
       - name: Run the build action
         uses: ./.github/actions/build
         with:
-          ushift-gitref: nil    # RPMs are not built, so no need for git ref or OKD version
-          okd-version-tag: nil
+          ushift-gitref: nil    # RPMs are not built, so no need for git ref
+          okd-version-tag: ${{ needs.build-rpms.outputs.okd-version-tag }}
           bootc-image-url: quay.io/centos-bootc/centos-bootc
           bootc-image-tag: ${{ inputs.bootc-image-tag }}
           skip-prebuild: "true"
