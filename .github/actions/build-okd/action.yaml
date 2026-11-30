@@ -6,7 +6,7 @@ inputs:
     description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
     required: true
   okd-version-tag:
-    description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
+    description: OKD release version tag from https://quay.io/repository/okd/scos-release?tab=tags
     required: true
   bootc-image-url:
     description: Base Bootc image URL used in `make image` command
@@ -81,6 +81,8 @@ runs:
           echo "ERROR: Unsupported target-arch: ${{ inputs.target-arch }}" ; exit 1
         fi
 
+        # The same OKD version is used for both architectures; only the target
+        # architecture payload comes from the staging registry.
         make rpm \
           USHIFT_GITREF="${{ inputs.ushift-gitref }}" \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
@@ -97,6 +99,7 @@ runs:
         cd ${GITHUB_WORKSPACE}/
 
         make image \
+          OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
           BOOTC_IMAGE_URL="${{ inputs.bootc-image-url }}" \
           BOOTC_IMAGE_TAG="${{ inputs.bootc-image-tag }}" \
 

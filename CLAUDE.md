@@ -28,11 +28,13 @@ The build process is containerized and consists of three sequential stages:
 ### Key Build Variables
 
 - `USHIFT_GITREF`: MicroShift branch/tag (default: main)
-- `OKD_VERSION_TAG`: OKD release version (auto-detects latest if unset)
+- `OKD_VERSION_TAG`: OKD release version, the same for all architectures
+  (auto-detects latest if unset)
 - `ARCH`: Automatically detected (x86_64 or aarch64)
 - OKD release images differ by arch:
   - x86_64: `quay.io/okd/scos-release`
-  - aarch64: `ghcr.io/microshift-io/okd/okd-release-arm64`
+  - aarch64: `ghcr.io/microshift-io/okd/okd-release-arm64`; both repositories
+    can be overridden individually to test other sources
 
 ## Common Commands
 
@@ -133,7 +135,9 @@ make check              # Run linters (hadolint + shellcheck)
 ## Multi-Architecture Support
 
 - x86_64 and aarch64 supported
-- ARM builds use custom OKD images at `ghcr.io/microshift-io/okd/okd-release-arm64`
+- ARM builds use custom OKD images at `ghcr.io/microshift-io/okd/okd-release-arm64`;
+  the repository can be overridden to test upstream `arm64` releases once they
+  become available
 - Architecture detected automatically via `uname -m`
 - OKD ARM builds run daily at 03:00 UTC via GitHub Actions
 

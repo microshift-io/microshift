@@ -13,7 +13,7 @@ on:
         type: string
       okd-version-tag:
         default: "latest"
-        description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
+        description: OKD version tag ('latest' auto-detects) from https://quay.io/repository/okd/scos-release?tab=tags
         type: string
       build:
         type: choice
@@ -30,10 +30,30 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build-timestamp: ${{ steps.timestamp.outputs.value }}
+      okd-version-tag: ${{ steps.okd-versions.outputs.version }}
     steps:
+      - name: Check out MicroShift upstream repository
+        uses: actions/checkout@v4
+
       - name: Generate build timestamp
         id: timestamp
         run: echo "value=$(date -u +%Y%m%d%H%M)" >> "${GITHUB_OUTPUT}"
+
+      - name: Resolve OKD release version
+        id: okd-versions
+        shell: bash
+        env:
+          OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
+        run: |
+          set -euo pipefail
+          if [ "${OKD_VERSION_TAG}" = "latest" ]; then
+            OKD_VERSION_TAG="$(./src/okd/get_version.sh latest-arm64)"
+          fi
+          if [ -z "${OKD_VERSION_TAG}" ]; then
+            echo "ERROR: No OKD version tag found"
+            exit 1
+          fi
+          echo "version=${OKD_VERSION_TAG}" >> "${GITHUB_OUTPUT}"
 
   build-microshift:
     needs: generate-version
@@ -51,10 +71,6 @@ jobs:
       - name: Detect the CPU architecture
         id: detect-cpu-arch
         uses: ./.github/actions/arch
-
-      - name: Detect OKD version tag
-        id: detect-okd-version
-        uses: ./.github/actions/okd-version
 
       - name: Determine bootc stream version
         id: set-bootc-image-tag
@@ -80,7 +96,7 @@ jobs:
         uses: ./.github/actions/build
         with:
           ushift-gitref: ${{ inputs.ushift-gitref }}
-          okd-version-tag: ${{ inputs.okd-version-tag != 'latest' && inputs.okd-version-tag || steps.detect-okd-version.outputs.okd-version-tag }}
+          okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
           bootc-image-url: quay.io/centos-bootc/centos-bootc
           bootc-image-tag: ${{ steps.set-bootc-image-tag.outputs.bootc-image-tag }}
           build: ${{ inputs.build }}
@@ -132,7 +148,7 @@ jobs:
         uses: ./.github/actions/build-deb
         with:
           ushift-gitref: ${{ inputs.ushift-gitref }}
-          okd-version-tag: ${{ inputs.okd-version-tag != 'latest' && inputs.okd-version-tag || steps.detect-okd-version.outputs.okd-version-tag }}
+          okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
           build-rpms: false
 
       - name: Prepare the DEB archives

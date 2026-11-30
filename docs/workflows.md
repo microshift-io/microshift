@@ -63,7 +63,8 @@ repository maintainers - no scheduled runs are configured at this time.
 The following parameters determine the MicroShift source code branch and the OKD
 container image dependencies used during the build process.
 * [MicroShift (OpenShift) branch](https://github.com/openshift/microshift/branches)
-* [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags)
+* [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags), the
+  same for all architectures
 
 The following actions are supported:
 * `packages`: Build MicroShift RPM and DEB packages
