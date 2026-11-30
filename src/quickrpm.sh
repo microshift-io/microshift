@@ -7,6 +7,7 @@ BRANCH=${BRANCH:-main}
 TAG=${TAG:-latest}
 RPM_SOURCE=${RPM_SOURCE:-github}  # Accepted values: github, copr-nightly
 COPR_REPO=${COPR_REPO:-@microshift-io/microshift-nightly}
+WITH_CONSOLE=${WITH_CONSOLE:-0}
 
 LVM_DISK="/var/lib/microshift-okd/lvmdisk.image"
 VG_NAME="myvg1"
@@ -80,8 +81,11 @@ function download_script() {
 function install_microshift_packages() {
     # Disable weak dependencies to avoid the deployment of the microshift-networking
     # RPM, which is not necessary when microshift-kindnet RPM is installed.
-    dnf install -y --setopt=install_weak_deps=False \
-        microshift microshift-kindnet microshift-topolvm
+    local pkgs=(microshift microshift-kindnet microshift-topolvm)
+    if [ "${WITH_CONSOLE}" = "1" ]; then
+        pkgs+=(microshift-console)
+    fi
+    dnf install -y --setopt=install_weak_deps=False "${pkgs[@]}"
 }
 
 function install_rpms_copr() {
@@ -184,5 +188,12 @@ echo
 echo "To verify that MicroShift pods are up and running, run the following command:"
 echo " - sudo kubectl get pods -A --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig"
 echo
+if [ "${WITH_CONSOLE}" = "1" ]; then
+    echo "To access the MicroShift Web Console (once pods are Ready):"
+    echo " - Route:    sudo kubectl -n openshift-console get route console -o jsonpath='https://{.spec.host}' --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig; echo"
+    echo " - Username: admin"
+    echo " - Password: sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig | base64 -d; echo"
+    echo
+fi
 echo "To uninstall MicroShift, run the following command:"
 echo " - curl -s https://${OWNER}.github.io/${REPO}/quickclean.sh | sudo bash"
