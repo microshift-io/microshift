@@ -17,7 +17,6 @@ ARG USHIFT_GIT_URL=https://github.com/openshift/microshift.git
 ENV HOME=/home/microshift
 ARG USHIFT_PREBUILD_SCRIPT=/tmp/prebuild.sh
 ARG USHIFT_BUILDRPMS_SCRIPT=/tmp/build-rpms.sh
-ARG OKD_GET_VERSION_SCRIPT=/tmp/get_version.sh
 ARG USHIFT_MODIFY_SPEC_SCRIPT=/tmp/modify-spec.py
 ARG SPEC_KINDNET=/tmp/kindnet.spec
 ARG SPEC_TOPOLVM=/tmp/topolvm.spec
@@ -32,21 +31,13 @@ RUN if [ -z "${OKD_VERSION_TAG}" ]; then \
         exit 1; \
     fi
 
-# Resolve per-architecture OKD version tags
-# OKD_VERSION_TAG is for the host arch; the cross-arch version is auto-detected
-COPY --chmod=755 ./src/okd/get_version.sh ${OKD_GET_VERSION_SCRIPT}
+# Download the OKD client matching the build architecture
 RUN if [ "$(uname -m)" = "aarch64" ]; then \
-        echo "${OKD_VERSION_TAG}" > /tmp/okd_version_aarch64 ; \
-        "${OKD_GET_VERSION_SCRIPT}" latest-amd64 > /tmp/okd_version_x86_64 ; \
+        CLIENT_ARCH="-arm64" ; \
     else \
-        echo "${OKD_VERSION_TAG}" > /tmp/okd_version_x86_64 ; \
-        "${OKD_GET_VERSION_SCRIPT}" latest-arm64 > /tmp/okd_version_aarch64 ; \
+        CLIENT_ARCH="" ; \
     fi && \
-    echo "OKD version x86_64:  $(cat /tmp/okd_version_x86_64)" && \
-    echo "OKD version aarch64: $(cat /tmp/okd_version_aarch64)"
-
-RUN [ "$(uname -m)" = "aarch64" ] && ARCH="-arm64" || ARCH="" ; \
-    OKD_CLIENT_URL="https://github.com/okd-project/okd/releases/download/${OKD_VERSION_TAG}/openshift-client-linux${ARCH}-${OKD_VERSION_TAG}.tar.gz" && \
+    OKD_CLIENT_URL="https://github.com/okd-project/okd/releases/download/${OKD_VERSION_TAG}/openshift-client-linux${CLIENT_ARCH}-${OKD_VERSION_TAG}.tar.gz" && \
     echo "OKD_CLIENT_URL: ${OKD_CLIENT_URL}" && \
     curl -fsSL --retry 5 -o /tmp/okd-client.tar.gz "${OKD_CLIENT_URL}" && \
     tar -xzf /tmp/okd-client.tar.gz -C /usr/local/bin/ && \
@@ -58,8 +49,8 @@ RUN git clone --branch "${USHIFT_GITREF}" --single-branch "${USHIFT_GIT_URL}" "$
 
 # Replace component images with OKD image references
 COPY --chmod=755 ./src/image/prebuild.sh ${USHIFT_PREBUILD_SCRIPT}
-RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace "${OKD_RELEASE_IMAGE_X86_64}"  "$(cat /tmp/okd_version_x86_64)" && \
-    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace "${OKD_RELEASE_IMAGE_AARCH64}" "$(cat /tmp/okd_version_aarch64)"
+RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}"
 
 WORKDIR ${HOME}/microshift/
 
@@ -77,10 +68,13 @@ COPY --chmod=755 ./src/topolvm/prepare_lvmd_config.sh ${LVMD_CONFIG_SCRIPT}
 RUN ${LVMD_CONFIG_SCRIPT} ./packaging/topolvm/lvmd.yaml "${VG_NAME}" "${SPARE_GB}" && \
     rm -f ${LVMD_CONFIG_SCRIPT}
 
-RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_X86_64}"  "$(cat /tmp/okd_version_x86_64)" && \
-    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_AARCH64}" "$(cat /tmp/okd_version_aarch64)" && \
-    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_X86_64}"  "$(cat /tmp/okd_version_x86_64)" && \
-    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_AARCH64}" "$(cat /tmp/okd_version_aarch64)"
+# The Kindnet and Multus assets are replaced in a separate instruction from the
+# TopoLVM configuration above to keep the unrelated steps independent.
+# hadolint ignore=DL3059
+RUN ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-kindnet "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}" && \
+    ARCH="x86_64"  "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_X86_64}"  "${OKD_VERSION_TAG}" && \
+    ARCH="aarch64" "${USHIFT_PREBUILD_SCRIPT}" --replace-multus  "${OKD_RELEASE_IMAGE_AARCH64}" "${OKD_VERSION_TAG}"
 
 COPY --chmod=755 ./src/image/modify-spec.py ${USHIFT_MODIFY_SPEC_SCRIPT}
 # Disable the RPM and SRPM checks in the make-rpm.sh script

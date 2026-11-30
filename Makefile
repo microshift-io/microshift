@@ -7,11 +7,10 @@ ARCH := $(shell uname -m)
 # Options used in the 'srpm' and 'rpm' targets
 USHIFT_GIT_URL ?= https://github.com/openshift/microshift.git
 USHIFT_GITREF ?= main
-ifeq ($(ARCH),aarch64)
+# The OKD version is common to all architectures of the build, while the OKD
+# release image repositories differ per architecture (see below). The version
+# defaults to the latest release available for every architecture.
 OKD_VERSION_TAG ?= $$(./src/okd/get_version.sh latest-arm64)
-else
-OKD_VERSION_TAG ?= $$(./src/okd/get_version.sh latest-amd64)
-endif
 RPM_OUTDIR ?=
 SRPM_WORKDIR ?=
 
@@ -36,7 +35,9 @@ SPARE_GB ?= 0
 
 # Internal variables
 SHELL := /bin/bash
-# OKD release image URLs for different architectures
+# OKD release image URLs for different architectures. The same OKD version is
+# used for all architectures, while the repositories can be overridden
+# individually to test other sources, for example the upstream ones.
 OKD_RELEASE_IMAGE_X86_64 ?= quay.io/okd/scos-release
 OKD_RELEASE_IMAGE_AARCH64 ?= ghcr.io/microshift-io/okd/okd-release-arm64
 
