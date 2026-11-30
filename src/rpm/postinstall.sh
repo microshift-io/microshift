@@ -26,6 +26,52 @@ install_cni_plugins() {
     rm -f "/tmp/${CNP_PKG}"
 }
 
+# Flatten split storage defaults only when no local configuration exists.
+configure_container_storage() {
+    local -r vendor_dir=/usr/share/containers
+    local -r config_dir=/etc/containers
+    local -r storage_conf=/etc/crio/storage.conf
+    local -r service_dropin=/etc/systemd/system/crio.service.d/20-storage-compat.conf
+
+    if [ -f "${config_dir}/storage.conf" ] || [ ! -f "${vendor_dir}/storage.conf" ]; then
+        return 0
+    fi
+    if [ ! -d "${vendor_dir}/storage.conf.d" ] && [ ! -d "${vendor_dir}/storage.rootful.conf.d" ]; then
+        return 0
+    fi
+    # Leave administrator overrides alone, but finish or repair our own setup.
+    if [ -e "${service_dropin}" ] || [ -L "${service_dropin}" ]; then
+        if [ -L "${service_dropin}" ] || ! cmp -s "${service_dropin}" \
+            <(printf '[Service]\nEnvironment="CONTAINERS_STORAGE_CONF=%s"\n' "${storage_conf}"); then
+            return 0
+        fi
+    fi
+
+    if ! command -v python3 &>/dev/null; then
+        echo "ERROR: python3 is required to configure container storage" >&2
+        return 1
+    fi
+
+    # Image builds pass the helper path; other callers supply it beside this script.
+    local -r script_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+    python3 "${USHIFT_STORAGE_MERGE_SCRIPT:-${script_dir}/merge_storage_config.py}" \
+        "${vendor_dir}" "${config_dir}" "${storage_conf}"
+
+    # Publish the private configuration before selecting it for CRI-O only.
+    if [ ! -e "${service_dropin}" ] && [ ! -L "${service_dropin}" ]; then
+        mkdir -p "$(dirname "${service_dropin}")"
+        (
+            set -o noclobber
+            printf '[Service]\nEnvironment="CONTAINERS_STORAGE_CONF=%s"\n' \
+                "${storage_conf}" > "${service_dropin}"
+        )
+    fi
+    # Image builds have no running service manager. Never restart a live runtime.
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+    fi
+}
+
 #
 # Main
 #
@@ -48,6 +94,8 @@ for f in /usr/share/containers/registries.d/*.yaml; do
         cp "${f}" /etc/containers/registries.d/
     fi
 done
+
+configure_container_storage
 
 # Configure network and add some useful utilities
 dnf install -y firewalld jq bash-completion

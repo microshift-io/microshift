@@ -7,6 +7,7 @@ FROM ${BOOTC_IMAGE_URL}:${BOOTC_IMAGE_TAG}
 
 ARG REPO_CONFIG_SCRIPT=/tmp/create_repos.sh
 ARG USHIFT_POSTINSTALL_SCRIPT=/tmp/postinstall.sh
+ARG USHIFT_STORAGE_MERGE_SCRIPT=/tmp/merge_storage_config.py
 ARG USHIFT_EMBED_IMAGES_SCRIPT=/tmp/embed_images.sh
 ARG USHIFT_RPM_REPO_PATH=/tmp/rpm-repo
 ARG LVMD_CONFIG_SCRIPT=/tmp/prepare_lvmd_config.sh
@@ -58,7 +59,9 @@ RUN if [ "${WITH_TOPOLVM}" = "1" ]; then \
 
 # Post-install MicroShift configuration
 COPY --chmod=755 ./src/rpm/postinstall.sh ${USHIFT_POSTINSTALL_SCRIPT}
-RUN ${USHIFT_POSTINSTALL_SCRIPT} && rm -vf "${USHIFT_POSTINSTALL_SCRIPT}"
+COPY --chmod=755 ./src/rpm/merge_storage_config.py ${USHIFT_STORAGE_MERGE_SCRIPT}
+RUN USHIFT_STORAGE_MERGE_SCRIPT="${USHIFT_STORAGE_MERGE_SCRIPT}" ${USHIFT_POSTINSTALL_SCRIPT} && \
+    rm -vf "${USHIFT_POSTINSTALL_SCRIPT}" "${USHIFT_STORAGE_MERGE_SCRIPT}"
 
 # If the EMBED_CONTAINER_IMAGES environment variable is set to 1, temporarily
 # configure user namespace UID and GID mappings. This allows the skopeo command
