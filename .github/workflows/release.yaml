@@ -3,13 +3,25 @@ name: release-packages-and-images
 # - RPM packages
 # - DEB packages
 # - Bootc container images
+#
+# The workflow is executed manually by the repository maintainers, or
+# automatically on a monthly schedule to publish regular stable releases. The
+# scheduled runs are built from the latest stable MicroShift tag of the base
+# release version configured by the 'STABLE_BASE_VERSION' repository variable.
 
 on:
+  schedule:
+    # Run on the first day of each month at 05:00 UTC
+    - cron: '0 5 1 * *'
   workflow_dispatch:
     inputs:
       ushift-gitref:
         default: "main"
         description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+        type: string
+      ocp-branch:
+        default: "main"
+        description: Branch used to build OpenShift components if the OKD ARM payload is missing
         type: string
       okd-version-tag:
         default: "latest"
@@ -27,10 +39,15 @@ on:
 jobs:
   generate-version:
     name: Generate build version
+    if: github.event_name != 'schedule' || github.repository == 'microshift-io/microshift'
     runs-on: ubuntu-24.04
     outputs:
       build-timestamp: ${{ steps.timestamp.outputs.value }}
-      okd-version-tag: ${{ steps.okd-versions.outputs.version }}
+      ushift-gitref: ${{ steps.parameters.outputs.ushift-gitref }}
+      ocp-branch: ${{ steps.parameters.outputs.ocp-branch }}
+      okd-version-tag: ${{ steps.parameters.outputs.okd-version-tag }}
+      build: ${{ steps.parameters.outputs.build }}
+      bootc-image-tag: ${{ steps.set-bootc-image-tag.outputs.bootc-image-tag }}
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
@@ -39,24 +56,94 @@ jobs:
         id: timestamp
         run: echo "value=$(date -u +%Y%m%d%H%M)" >> "${GITHUB_OUTPUT}"
 
-      - name: Resolve OKD release version
-        id: okd-versions
+      # Resolve the effective build parameters. The manual runs use the
+      # explicitly provided inputs, while the scheduled runs select the latest
+      # stable MicroShift tag and the matching stable OKD version of the base
+      # release version configured by the 'STABLE_BASE_VERSION' repository
+      # variable.
+      - name: Resolve the build parameters
+        id: parameters
         shell: bash
         env:
-          OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_USHIFT_GITREF: ${{ inputs.ushift-gitref }}
+          INPUT_OCP_BRANCH: ${{ inputs.ocp-branch }}
+          INPUT_OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
+          INPUT_BUILD: ${{ inputs.build }}
+          STABLE_BASE_VERSION: ${{ vars.STABLE_BASE_VERSION }}
         run: |
           set -euo pipefail
-          if [ "${OKD_VERSION_TAG}" = "latest" ]; then
-            OKD_VERSION_TAG="$(./src/okd/get_version.sh latest-arm64)"
+
+          ushift_gitref="${INPUT_USHIFT_GITREF}"
+          ocp_branch="${INPUT_OCP_BRANCH:-main}"
+          okd_version_tag="${INPUT_OKD_VERSION_TAG}"
+          build="${INPUT_BUILD}"
+
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            if [ -z "${STABLE_BASE_VERSION}" ]; then
+              echo "ERROR: The 'STABLE_BASE_VERSION' repository variable is not set"
+              echo "       Set it to the base release version (e.g. '5.0') used by the scheduled stable releases"
+              exit 1
+            fi
+
+            echo "Resolving the latest stable versions for the '${STABLE_BASE_VERSION}' base release version"
+            parameters="$(./src/release/resolve_stable_release.sh "${STABLE_BASE_VERSION}")"
+            ushift_gitref="$(sed -n 's/^ushift-tag=//p' <<<"${parameters}")"
+            okd_version_tag="$(sed -n 's/^okd-version-tag=//p' <<<"${parameters}")"
+            if [ -z "${ushift_gitref}" ] || [ -z "${okd_version_tag}" ]; then
+              echo "ERROR: Failed to resolve the stable versions for the '${STABLE_BASE_VERSION}' base release version"
+              exit 1
+            fi
+            ocp_branch="release-${STABLE_BASE_VERSION}"
+            build="all"
           fi
-          if [ -z "${OKD_VERSION_TAG}" ]; then
+
+          if [ -z "${ushift_gitref}" ]; then
+            ushift_gitref="main"
+          fi
+
+          if [ -z "${okd_version_tag}" ] || [ "${okd_version_tag}" = "latest" ]; then
+            okd_version_tag="$(./src/okd/get_version.sh latest-arm64)"
+          fi
+          if [ -z "${okd_version_tag}" ]; then
             echo "ERROR: No OKD version tag found"
             exit 1
           fi
-          echo "version=${OKD_VERSION_TAG}" >> "${GITHUB_OUTPUT}"
+
+          if [ -z "${build}" ]; then
+            build="all"
+          fi
+
+          echo "ushift-gitref=${ushift_gitref}" >> "${GITHUB_OUTPUT}"
+          echo "ocp-branch=${ocp_branch}" >> "${GITHUB_OUTPUT}"
+          echo "okd-version-tag=${okd_version_tag}" >> "${GITHUB_OUTPUT}"
+          echo "build=${build}" >> "${GITHUB_OUTPUT}"
+
+      - name: Determine bootc stream version
+        id: set-bootc-image-tag
+        shell: bash
+        env:
+          USHIFT_GITREF: ${{ steps.parameters.outputs.ushift-gitref }}
+        run: |
+          set -euo pipefail
+          echo "bootc-image-tag=$(./src/release/bootc_image_tag.sh "${USHIFT_GITREF}")" >> "${GITHUB_OUTPUT}"
+
+  # Ensure that the OKD release images of the selected version are available
+  # for all of the architectures, building and testing them when they are
+  # missing.
+  ensure-okd:
+    name: Ensure the OKD release images
+    needs: generate-version
+    uses: ./.github/workflows/release-okd.yaml
+    with:
+      ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
+      ocp-branch: ${{ needs.generate-version.outputs.ocp-branch }}
+      okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
+      bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
+    secrets: inherit
 
   build-microshift:
-    needs: generate-version
+    needs: [generate-version, ensure-okd]
     strategy:
       matrix:
         runners: [ubuntu-24.04, ubuntu-24.04-arm]
@@ -72,40 +159,20 @@ jobs:
         id: detect-cpu-arch
         uses: ./.github/actions/arch
 
-      - name: Determine bootc stream version
-        id: set-bootc-image-tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          set -x
-
-          ref="${{ inputs.ushift-gitref }}"
-          tag="stream10"
-
-          # Prior to version 4.21, crio depends on containernetworking-plugins
-          # which is not available in CentOS Stream 10
-          if [[ "${ref}" =~ release-4\.([0-9]+) ]]; then
-            yver="${BASH_REMATCH[1]}"
-            if [ "${yver}" -lt 21 ]; then
-              tag="stream9"
-            fi
-          fi
-          echo "bootc-image-tag=${tag}" >> "${GITHUB_OUTPUT}"
-
       - name: Run the build action
         uses: ./.github/actions/build
         with:
-          ushift-gitref: ${{ inputs.ushift-gitref }}
+          ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
           okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
           bootc-image-url: quay.io/centos-bootc/centos-bootc
-          bootc-image-tag: ${{ steps.set-bootc-image-tag.outputs.bootc-image-tag }}
-          build: ${{ inputs.build }}
+          bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
+          build: ${{ needs.generate-version.outputs.build }}
 
       # Test the local container image with the quick start and clean procedures
       # before releasing the artifacts. Make sure not to run the clean scripts
       # because the images are needed for the release process.
       - name: Run the quick start script and clean scripts
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         uses: ./.github/actions/quick-start-clean
         with:
           image-ref: localhost/microshift-okd:latest
@@ -113,7 +180,7 @@ jobs:
 
       # Prepare the RPM archives to be released before converting to DEB packages.
       - name: Prepare the RPM archives
-        if: contains(fromJSON('["all", "packages"]'), inputs.build)
+        if: contains(fromJSON('["all", "packages"]'), needs.generate-version.outputs.build)
         shell: bash
         run : |
           # Archive sources separately from the RPMs
@@ -144,22 +211,22 @@ jobs:
         # This step is run after the RPM archives are prepared to avoid
         # including DEB packages in the RPM archive.
       - name: Convert the RPMs to DEB packages
-        if: contains(fromJSON('["all", "packages"]'), inputs.build)
+        if: contains(fromJSON('["all", "packages"]'), needs.generate-version.outputs.build)
         uses: ./.github/actions/build-deb
         with:
-          ushift-gitref: ${{ inputs.ushift-gitref }}
+          ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
           okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
           build-rpms: false
 
       - name: Prepare the DEB archives
-        if: contains(fromJSON('["all", "packages"]'), inputs.build)
+        if: contains(fromJSON('["all", "packages"]'), needs.generate-version.outputs.build)
         shell: bash
         run: |
           cd /mnt/rpms/deb
           sudo tar zcvf /mnt/release/microshift-debs-$(uname -m).tgz .
 
       - name: Release RPM and DEB packages
-        if: contains(fromJSON('["all", "packages"]'), inputs.build)
+        if: contains(fromJSON('["all", "packages"]'), needs.generate-version.outputs.build)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version }}
@@ -170,13 +237,13 @@ jobs:
           overwrite_files: true
 
       - name: Login to GitHub Container Registry
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         uses: ./.github/actions/podman-login
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish Bootc container image for the target architecture
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         shell: bash
         run: |
           set -euo pipefail
@@ -189,7 +256,7 @@ jobs:
           sudo podman push "${TARGET_IMAGE}:${TARGET_TAG}"
 
   release-microshift:
-    needs: build-microshift
+    needs: [generate-version, build-microshift]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out MicroShift upstream repository
@@ -206,13 +273,13 @@ jobs:
           echo "version=$(cat /tmp/version.txt)" >> "${GITHUB_OUTPUT}"
 
       - name: Login to GitHub Container Registry
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         uses: ./.github/actions/podman-login
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish Bootc container image manifest
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         shell: bash
         run: |
           set -euo pipefail
@@ -232,7 +299,7 @@ jobs:
             envsubst < .github/workflows/release.md > /tmp/release.md
 
       - name: Add release note for bootc image usage
-        if: contains(fromJSON('["all", "bootc-image"]'), inputs.build)
+        if: contains(fromJSON('["all", "bootc-image"]'), needs.generate-version.outputs.build)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version }}
