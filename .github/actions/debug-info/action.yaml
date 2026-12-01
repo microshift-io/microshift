@@ -31,4 +31,4 @@ runs:
         # List the contents of the /mnt directory to debug any issues
         # with the disk space
         sudo ls -lah /mnt
-        sudo du -h -d1 /mnt
+        sudo du -h -d1 /mnt || true
