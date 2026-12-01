@@ -129,8 +129,10 @@ make check              # Run linters (hadolint + shellcheck)
 - `.github/workflows/`: CI/CD workflows
   - `builders.yaml`: Pre-submit tests for builds
   - `installers.yaml`: Tests quickstart scripts
-  - `release.yaml`: Manual release workflow
-  - `release-okd.yaml`: Daily OKD ARM builds
+  - `release.yaml`: Manual and monthly scheduled stable release workflow
+    (`STABLE_BASE_VERSION` repository variable selects the stable stream)
+  - `release-okd.yaml`: Daily OKD ARM builds; reusable "ensure available"
+    workflow called by `release.yaml`
 
 ## Multi-Architecture Support
 

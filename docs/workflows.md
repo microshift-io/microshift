@@ -58,10 +58,27 @@ Run [ShellCheck](https://github.com/koalaman/shellcheck) on all shell scripts an
 
 The workflow implements a build process producing MicroShift RPM packages, DEB
 packages and Bootc container image artifacts. It is executed manually by the
-repository maintainers - no scheduled runs are configured at this time.
+repository maintainers, or automatically on the first day of each month at 05:00 UTC to publish
+regular stable releases.
+
+The scheduled runs are built from the latest stable MicroShift tag of the base
+release version configured by the `STABLE_BASE_VERSION` repository variable
+(e.g. `5.0`). The development (`ec`/`rc`) tags are excluded from the selection,
+and the matching stable OKD version of the same major.minor stream is used. The
+workflow fails without publishing anything if no stable versions are available.
+The OKD version is selected from upstream AMD64 releases, even if its ARM
+payload has not been built yet.
+
+Before building MicroShift, the workflow ensures that the OKD release images of
+the selected version are available for all of the supported architectures,
+building and testing them first when they are missing (see [OKD on Arm](#okd-on-arm)).
+Scheduled runs use `release-<STABLE_BASE_VERSION>` for the OpenShift component
+repositories. Manual runs can set `ocp-branch` explicitly (default: `main`).
 
 The following parameters determine the MicroShift source code branch and the OKD
-container image dependencies used during the build process.
+container image dependencies used during the build process. The manual runs use
+the explicitly provided inputs, while the scheduled runs resolve the parameters
+automatically as described above.
 * [MicroShift (OpenShift) branch](https://github.com/openshift/microshift/branches)
 * [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags), the
   same for all architectures
@@ -87,6 +104,16 @@ The workflow implements a build process producing a subset of OKD container imag
 artifacts that are required by MicroShift on the `aarch64` architecture. It runs
 every day at 03:00 UTC to make sure ARM artifacts are available for the latest
 OKD releases.
+
+The workflow verifies whether the production OKD release images of the selected
+version already exist, and reuses them without rebuilding. The missing images
+are built and pushed to a staging registry first, tested by building and running
+a MicroShift Bootc image with them, and only then promoted to the production
+registry. The workflow is also called as a reusable workflow by the MicroShift
+release procedure to ensure the OKD images are available before the build.
+`ocp-branch` is passed as-is to the OpenShift component builder.
+`ushift-gitref` independently selects the MicroShift source used to validate
+the staged OKD payload. Both default to `main` for standalone runs.
 
 The router build keeps the upstream test-extension builder stage, using the
 OpenShift release Go builder image. Only the router runtime base is replaced
