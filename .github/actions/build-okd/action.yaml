@@ -3,7 +3,10 @@ description: Reusable action to build OKD images
 
 inputs:
   ushift-gitref:
-    description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+    description: MicroShift git ref used to validate the OKD payload
+    required: true
+  ocp-branch:
+    description: Branch used to build the OpenShift component repositories
     required: true
   okd-version-tag:
     description: OKD release version tag from https://quay.io/repository/okd/scos-release?tab=tags
@@ -47,6 +50,8 @@ runs:
 
     - name: Build and push OKD images to staging registry
       shell: bash
+      env:
+        OCP_BRANCH: ${{ inputs.ocp-branch }}
       run: |
         set -euo pipefail
 
@@ -57,7 +62,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           staging \
           "${{ inputs.okd-version-tag }}" \
-          "${{ inputs.ushift-gitref }}" \
+          "${OCP_BRANCH}" \
           "${{ inputs.target-arch }}"
 
     - name: Build MicroShift RPMs using staging OKD images
@@ -120,6 +125,8 @@ runs:
     - name: Push OKD images to production registry
       if: success()
       shell: bash
+      env:
+        OCP_BRANCH: ${{ inputs.ocp-branch }}
       run: |
         set -euo pipefail
 
@@ -129,7 +136,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           production \
           "${{ inputs.okd-version-tag }}" \
-          "${{ inputs.ushift-gitref }}" \
+          "${OCP_BRANCH}" \
           "${{ inputs.target-arch }}"
 
     # Uncomment this to enable tmate-debug on failure
