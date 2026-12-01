@@ -8,6 +8,10 @@ inputs:
   okd-version-tag:
     description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
     required: true
+  okd-release-image-aarch64:
+    description: OKD ARM release image repository used by the RPM builds
+    required: false
+    default: ghcr.io/microshift-io/okd/okd-release-arm64
   bootc-image-url:
     description: Base Bootc image URL used in `make image` command
     required: false
@@ -64,6 +68,7 @@ runs:
         make rpm \
           USHIFT_GITREF="${{ inputs.ushift-gitref }}" \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
+          OKD_RELEASE_IMAGE_AARCH64="${{ inputs.okd-release-image-aarch64 }}" \
           RPM_OUTDIR=/mnt/rpms
 
     - name: Pull the bootc base image

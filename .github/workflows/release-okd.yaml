@@ -25,7 +25,7 @@ on:
         type: string
       okd-target-registry:
         default: "ghcr.io/microshift-io/okd"
-        description: Target registry for the OKD release images for ARM
+        description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
       bootc-image-tag:
         default: "stream10"
@@ -47,12 +47,16 @@ on:
         type: string
       okd-target-registry:
         default: "ghcr.io/microshift-io/okd"
-        description: Target registry for the OKD release images for ARM
+        description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
       bootc-image-tag:
         default: "stream10"
         description: Bootc base image tag used to test the OKD images
         type: string
+    outputs:
+      okd-target-registry:
+        description: The effective OKD target registry
+        value: ${{ jobs.check-okd-release.outputs.okd-target-registry }}
 
 # The workflow dispatch inputs are not inherited by the scheduled workflow runs,
 # while the reusable workflow calls provide their inputs explicitly. The 'inputs'
@@ -76,6 +80,7 @@ jobs:
     # completes.
     outputs:
       okd-version-tag: ${{ steps.set-version.outputs.okd-version-tag }}
+      okd-target-registry: ${{ steps.set-registry.outputs.okd-target-registry }}
       exists: ${{ steps.check-production.outputs.exists }}
     steps:
       - name: Check out MicroShift upstream repository
@@ -100,6 +105,26 @@ jobs:
           echo "okd-version-tag=${VERSION}" >> $GITHUB_OUTPUT
           echo "Using OKD version: ${VERSION}"
 
+      # Redirect the default OKD target registry to the fork's own namespace
+      # when the workflow runs from a repository other than the upstream one,
+      # so that the availability check, build and promotion stay within the
+      # fork. Explicitly provided non-default registries are preserved.
+      - name: Resolve the OKD target registry
+        id: set-registry
+        shell: bash
+        env:
+          REQUESTED_REGISTRY: ${{ env.OKD_TARGET_REGISTRY }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          registry="${REQUESTED_REGISTRY}"
+          if [ "${registry}" = "ghcr.io/microshift-io/okd" ] && [ "${REPOSITORY}" != "microshift-io/microshift" ]; then
+            owner="$(echo "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+            registry="ghcr.io/${owner}/okd"
+          fi
+          echo "okd-target-registry=${registry}" >> "${GITHUB_OUTPUT}"
+          echo "Using OKD target registry: ${registry}"
+
       # Reuse the existing production release images when they are available,
       # and only build and test the images when they are missing
       - name: Check the production OKD release images
@@ -110,7 +135,7 @@ jobs:
           if ./src/okd/release_exists.sh \
               "${{ steps.set-version.outputs.okd-version-tag }}" \
               arm64 \
-              "${{ env.OKD_TARGET_REGISTRY }}" ; then
+              "${{ steps.set-registry.outputs.okd-target-registry }}" ; then
             echo "exists=true" >> "${GITHUB_OUTPUT}"
           else
             echo "exists=false" >> "${GITHUB_OUTPUT}"
@@ -139,7 +164,7 @@ jobs:
           okd-version-tag: ${{ needs.check-okd-release.outputs.okd-version-tag }}
           bootc-image-tag: ${{ env.BOOTC_IMAGE_TAG }}
           target-arch: arm64
-          target-registry: ${{ env.OKD_TARGET_REGISTRY }}
+          target-registry: ${{ needs.check-okd-release.outputs.okd-target-registry }}
           token: ${{ github.token }}
 
       # Cleanup stays under the same lock and runs even if the build fails.

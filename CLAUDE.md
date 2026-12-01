@@ -139,7 +139,8 @@ make check              # Run linters (hadolint + shellcheck)
 - x86_64 and aarch64 supported
 - ARM builds use custom OKD images at `ghcr.io/microshift-io/okd/okd-release-arm64`;
   the repository can be overridden to test upstream `arm64` releases once they
-  become available
+  become available; forks automatically redirect the default registry to
+  `ghcr.io/<owner>/okd`
 - Architecture detected automatically via `uname -m`
 - OKD ARM builds run daily at 03:00 UTC via GitHub Actions
 

@@ -128,6 +128,18 @@ release procedure to ensure the OKD images are available before the build.
 `ushift-gitref` independently selects the MicroShift source used to validate
 the staged OKD payload. Both default to `main` for standalone runs.
 
+When the workflow runs from a repository other than `microshift-io/microshift`
+and the target registry is left at its default, the registry is automatically
+redirected to `ghcr.io/<owner>/okd`, keeping the availability check, build and
+promotion within the fork. Explicitly provided non-default registries are
+preserved. The MicroShift release procedure consumes the ARM payload from the
+same effective registry.
+
+> Note: The OKD packages published by a fork are private by default. They must
+> be made public (a one-time manual step in the package settings after the
+> first push) for the build containers and the runtime to consume them without
+> additional credentials.
+
 The router build keeps the upstream test-extension builder stage, using the
 OpenShift release Go builder image. Only the router runtime base is replaced
 with the locally built `haproxy-router-base` image, so the test extension can

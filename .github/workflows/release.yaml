@@ -169,6 +169,7 @@ jobs:
         with:
           ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
           okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
+          okd-release-image-aarch64: ${{ needs.ensure-okd.outputs.okd-target-registry }}/okd-release-arm64
           bootc-image-url: quay.io/centos-bootc/centos-bootc
           bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
           build: ${{ needs.generate-version.outputs.build }}
