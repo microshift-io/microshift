@@ -125,6 +125,7 @@ jobs:
     # cleanup, including when this workflow is called by the release workflow.
     concurrency:
       group: release-okd-staging
+      queue: max
       cancel-in-progress: false
     steps:
       - name: Check out MicroShift upstream repository

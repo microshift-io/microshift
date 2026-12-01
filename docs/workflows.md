@@ -69,16 +69,29 @@ workflow fails without publishing anything if no stable versions are available.
 The OKD version is selected from upstream AMD64 releases, even if its ARM
 payload has not been built yet.
 
+Manual runs can enable the boolean `stable` input to use the same resolution
+and build path as scheduled runs. This overrides the explicit MicroShift ref,
+OpenShift branch, OKD version and artifact selection, and always builds all
+artifacts using `STABLE_BASE_VERSION`. For example:
+
+```bash
+gh workflow run release.yaml --repo microshift-io/microshift \
+  --ref <branch> -f stable=true
+```
+
+This is a real release run, not a dry run: it can publish release assets and
+container images.
+
 Before building MicroShift, the workflow ensures that the OKD release images of
 the selected version are available for all of the supported architectures,
 building and testing them first when they are missing (see [OKD on Arm](#okd-on-arm)).
-Scheduled runs use `release-<STABLE_BASE_VERSION>` for the OpenShift component
-repositories. Manual runs can set `ocp-branch` explicitly (default: `main`).
+Stable runs use `release-<STABLE_BASE_VERSION>` for the OpenShift component
+repositories. Other manual runs can set `ocp-branch` explicitly (default: `main`).
 
 The following parameters determine the MicroShift source code branch and the OKD
-container image dependencies used during the build process. The manual runs use
-the explicitly provided inputs, while the scheduled runs resolve the parameters
-automatically as described above.
+container image dependencies used during the build process. Manual runs with
+`stable` disabled use the explicitly provided inputs; stable runs resolve the
+parameters automatically as described above.
 * [MicroShift (OpenShift) branch](https://github.com/openshift/microshift/branches)
 * [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags), the
   same for all architectures

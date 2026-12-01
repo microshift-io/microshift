@@ -6,8 +6,9 @@ name: release-packages-and-images
 #
 # The workflow is executed manually by the repository maintainers, or
 # automatically on a monthly schedule to publish regular stable releases. The
-# scheduled runs are built from the latest stable MicroShift tag of the base
-# release version configured by the 'STABLE_BASE_VERSION' repository variable.
+# scheduled runs and manual runs with 'stable' enabled are built from the latest
+# stable MicroShift tag of the base release version configured by the
+# 'STABLE_BASE_VERSION' repository variable.
 
 on:
   schedule:
@@ -15,6 +16,10 @@ on:
     - cron: '0 5 1 * *'
   workflow_dispatch:
     inputs:
+      stable:
+        default: false
+        description: Resolve stable versions from STABLE_BASE_VERSION and build all artifacts (overrides other inputs)
+        type: boolean
       ushift-gitref:
         default: "main"
         description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
@@ -57,15 +62,15 @@ jobs:
         run: echo "value=$(date -u +%Y%m%d%H%M)" >> "${GITHUB_OUTPUT}"
 
       # Resolve the effective build parameters. The manual runs use the
-      # explicitly provided inputs, while the scheduled runs select the latest
-      # stable MicroShift tag and the matching stable OKD version of the base
-      # release version configured by the 'STABLE_BASE_VERSION' repository
-      # variable.
+      # explicitly provided inputs unless 'stable' is enabled. Stable manual
+      # runs and scheduled runs select the latest stable MicroShift tag and
+      # matching stable OKD version of the configured base release version.
       - name: Resolve the build parameters
         id: parameters
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          INPUT_STABLE: ${{ inputs.stable }}
           INPUT_USHIFT_GITREF: ${{ inputs.ushift-gitref }}
           INPUT_OCP_BRANCH: ${{ inputs.ocp-branch }}
           INPUT_OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
@@ -79,10 +84,10 @@ jobs:
           okd_version_tag="${INPUT_OKD_VERSION_TAG}"
           build="${INPUT_BUILD}"
 
-          if [ "${EVENT_NAME}" = "schedule" ]; then
+          if [ "${EVENT_NAME}" = "schedule" ] || [ "${INPUT_STABLE}" = "true" ]; then
             if [ -z "${STABLE_BASE_VERSION}" ]; then
               echo "ERROR: The 'STABLE_BASE_VERSION' repository variable is not set"
-              echo "       Set it to the base release version (e.g. '5.0') used by the scheduled stable releases"
+              echo "       Set it to the base release version (e.g. '5.0') used by stable releases"
               exit 1
             fi
 
