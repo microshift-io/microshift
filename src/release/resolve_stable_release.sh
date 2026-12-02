@@ -45,7 +45,7 @@ if [ -z "${ushift_tag}" ] || [ "${ushift_tag}" = "null" ]; then
     echo "ERROR: No stable MicroShift release found at '${USHIFT_RELEASES_API}/latest'" >&2
     exit 1
 fi
-if [[ "${ushift_tag}" =~ \.ec\.|\.rc\. ]]; then
+if [[ "${ushift_tag}" =~ -ec\.|-rc\. ]]; then
     echo "ERROR: The latest MicroShift release '${ushift_tag}' is a development version" >&2
     exit 1
 fi
