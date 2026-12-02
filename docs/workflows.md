@@ -61,18 +61,18 @@ packages and Bootc container image artifacts. It is executed manually by the
 repository maintainers, or automatically on the first day of each month at 05:00 UTC to publish
 regular stable releases.
 
-The scheduled runs are built from the latest stable MicroShift tag of the base
-release version configured by the `STABLE_BASE_VERSION` repository variable
-(e.g. `5.0`). The development (`ec`/`rc`) tags are excluded from the selection,
-and the matching stable OKD version of the same major.minor stream is used. The
-workflow fails without publishing anything if no stable versions are available.
-The OKD version is selected from upstream AMD64 releases, even if its ARM
-payload has not been built yet.
+The scheduled runs are built from the latest stable MicroShift release
+published by the upstream repository (the development `ec`/`rc` prereleases are
+excluded). The major.minor stream of that release selects the matching stable
+OKD version. The workflow fails without publishing anything if no stable
+versions are available, for example when the corresponding OKD stream has no
+stable release yet. The OKD version is selected from upstream AMD64 releases,
+even if its ARM payload has not been built yet.
 
 Manual runs can enable the boolean `stable` input to use the same resolution
 and build path as scheduled runs. This overrides the explicit MicroShift ref,
 OpenShift branch, OKD version and artifact selection, and always builds all
-artifacts using `STABLE_BASE_VERSION`. For example:
+artifacts. For example:
 
 ```bash
 gh workflow run release.yaml --repo microshift-io/microshift \
@@ -85,8 +85,9 @@ container images.
 Before building MicroShift, the workflow ensures that the OKD release images of
 the selected version are available for all of the supported architectures,
 building and testing them first when they are missing (see [OKD on Arm](#okd-on-arm)).
-Stable runs use `release-<STABLE_BASE_VERSION>` for the OpenShift component
-repositories. Other manual runs can set `ocp-branch` explicitly (default: `main`).
+Stable runs use the `release-<X.Y>` branch of the resolved stream for the
+OpenShift component repositories. Other manual runs can set `ocp-branch`
+explicitly (default: `main`).
 
 The following parameters determine the MicroShift source code branch and the OKD
 container image dependencies used during the build process. Manual runs with
@@ -126,7 +127,10 @@ registry. The workflow is also called as a reusable workflow by the MicroShift
 release procedure to ensure the OKD images are available before the build.
 `ocp-branch` is passed as-is to the OpenShift component builder.
 `ushift-gitref` independently selects the MicroShift source used to validate
-the staged OKD payload. Both default to `main` for standalone runs.
+the staged OKD payload. Both default to `main` for standalone runs. The two
+differ in stable runs, which validate against a specific MicroShift release
+tag while building the OpenShift components from `release-<X.Y>` branches,
+because the MicroShift tag does not exist in the component repositories.
 
 When the workflow runs from a repository other than `microshift-io/microshift`
 and the target registry is left at its default, the registry is automatically

@@ -130,7 +130,7 @@ make check              # Run linters (hadolint + shellcheck)
   - `builders.yaml`: Pre-submit tests for builds
   - `installers.yaml`: Tests quickstart scripts
   - `release.yaml`: Manual and monthly scheduled stable release workflow
-    (`STABLE_BASE_VERSION` repository variable selects the stable stream)
+    (stable runs resolve the latest stable upstream MicroShift release)
   - `release-okd.yaml`: Daily OKD ARM builds; reusable "ensure available"
     workflow called by `release.yaml`
 
