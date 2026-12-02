@@ -23,7 +23,7 @@ on:
         default: "latest"
         description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
         type: string
-      okd-target-registry:
+      okd-arm-target-registry:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
@@ -45,7 +45,7 @@ on:
         default: "latest"
         description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
         type: string
-      okd-target-registry:
+      okd-arm-target-registry:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
@@ -54,9 +54,9 @@ on:
         description: Bootc base image tag used to test the OKD images
         type: string
     outputs:
-      okd-target-registry:
-        description: The effective OKD target registry
-        value: ${{ jobs.check-okd-release.outputs.okd-target-registry }}
+      okd-arm-target-registry:
+        description: The effective OKD ARM target registry
+        value: ${{ jobs.check-okd-release-existence.outputs.okd-arm-target-registry }}
 
 # The workflow dispatch inputs are not inherited by the scheduled workflow runs,
 # while the reusable workflow calls provide their inputs explicitly. The 'inputs'
@@ -66,12 +66,12 @@ env:
   USHIFT_GITREF: ${{ inputs.ushift-gitref || 'main' }}
   OCP_BRANCH: ${{ inputs.ocp-branch || 'main' }}
   OKD_VERSION_TAG: ${{ inputs.okd-version-tag || 'latest' }}
-  OKD_TARGET_REGISTRY: ${{ inputs.okd-target-registry || 'ghcr.io/microshift-io/okd' }}
+  OKD_ARM_TARGET_REGISTRY: ${{ inputs.okd-arm-target-registry || 'ghcr.io/microshift-io/okd' }}
   BOOTC_IMAGE_TAG: ${{ inputs.bootc-image-tag || 'stream10' }}
 
 jobs:
-  check-okd-release:
-    name: Check the OKD release images
+  check-okd-release-existence:
+    name: Check OKD release availability
     if: github.event_name != 'schedule' || github.repository == 'microshift-io/microshift'
     runs-on: ubuntu-24.04
     # Export the resolved OKD version and the release availability as job
@@ -80,7 +80,7 @@ jobs:
     # completes.
     outputs:
       okd-version-tag: ${{ steps.set-version.outputs.okd-version-tag }}
-      okd-target-registry: ${{ steps.set-registry.outputs.okd-target-registry }}
+      okd-arm-target-registry: ${{ steps.set-registry.outputs.okd-arm-target-registry }}
       exists: ${{ steps.check-production.outputs.exists }}
     steps:
       - name: Check out MicroShift upstream repository
@@ -105,15 +105,15 @@ jobs:
           echo "okd-version-tag=${VERSION}" >> $GITHUB_OUTPUT
           echo "Using OKD version: ${VERSION}"
 
-      # Redirect the default OKD target registry to the fork's own namespace
+      # Redirect the default OKD ARM target registry to the fork's own namespace
       # when the workflow runs from a repository other than the upstream one,
       # so that the availability check, build and promotion stay within the
       # fork. Explicitly provided non-default registries are preserved.
-      - name: Resolve the OKD target registry
+      - name: Resolve the OKD ARM target registry
         id: set-registry
         shell: bash
         env:
-          REQUESTED_REGISTRY: ${{ env.OKD_TARGET_REGISTRY }}
+          REQUESTED_REGISTRY: ${{ env.OKD_ARM_TARGET_REGISTRY }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -122,8 +122,8 @@ jobs:
             owner="$(echo "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
             registry="ghcr.io/${owner}/okd"
           fi
-          echo "okd-target-registry=${registry}" >> "${GITHUB_OUTPUT}"
-          echo "Using OKD target registry: ${registry}"
+          echo "okd-arm-target-registry=${registry}" >> "${GITHUB_OUTPUT}"
+          echo "Using OKD ARM target registry: ${registry}"
 
       # Reuse the existing production release images when they are available,
       # and only build and test the images when they are missing
@@ -135,7 +135,7 @@ jobs:
           if ./src/okd/release_exists.sh \
               "${{ steps.set-version.outputs.okd-version-tag }}" \
               arm64 \
-              "${{ steps.set-registry.outputs.okd-target-registry }}" ; then
+              "${{ steps.set-registry.outputs.okd-arm-target-registry }}" ; then
             echo "exists=true" >> "${GITHUB_OUTPUT}"
           else
             echo "exists=false" >> "${GITHUB_OUTPUT}"
@@ -143,8 +143,8 @@ jobs:
 
   build-okd-release:
     name: Build OKD release images for ARM
-    needs: check-okd-release
-    if: needs.check-okd-release.outputs.exists != 'true'
+    needs: check-okd-release-existence
+    if: needs.check-okd-release-existence.outputs.exists != 'true'
     runs-on: ubuntu-24.04-arm
     # Hold the shared staging registry lock through build, promotion and
     # cleanup, including when this workflow is called by the release workflow.
@@ -161,10 +161,10 @@ jobs:
         with:
           ushift-gitref: ${{ env.USHIFT_GITREF }}
           ocp-branch: ${{ env.OCP_BRANCH }}
-          okd-version-tag: ${{ needs.check-okd-release.outputs.okd-version-tag }}
+          okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
           bootc-image-tag: ${{ env.BOOTC_IMAGE_TAG }}
           target-arch: arm64
-          target-registry: ${{ needs.check-okd-release.outputs.okd-target-registry }}
+          target-registry: ${{ needs.check-okd-release-existence.outputs.okd-arm-target-registry }}
           token: ${{ github.token }}
 
       # Cleanup stays under the same lock and runs even if the build fails.
@@ -173,5 +173,5 @@ jobs:
         if: always()
         uses: ./.github/actions/cleanup-okd
         with:
-          okd-version-tag: ${{ needs.check-okd-release.outputs.okd-version-tag }}
+          okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
           token: ${{ github.token }}

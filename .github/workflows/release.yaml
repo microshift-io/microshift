@@ -6,9 +6,9 @@ name: release-packages-and-images
 #
 # The workflow is executed manually by the repository maintainers, or
 # automatically on a monthly schedule to publish regular stable releases. The
-# scheduled runs and manual runs with 'stable' enabled are built from the latest
-# stable MicroShift tag of the base release version configured by the
-# 'STABLE_BASE_VERSION' repository variable.
+# scheduled runs and manual runs with 'stable' enabled are built from the
+# latest stable MicroShift release published upstream and the matching stable
+# OKD version of the same major.minor stream.
 
 on:
   schedule:
@@ -18,7 +18,7 @@ on:
     inputs:
       stable:
         default: false
-        description: Resolve stable versions from STABLE_BASE_VERSION and build all artifacts (overrides other inputs)
+        description: Resolve the latest stable versions and build all artifacts (overrides other inputs)
         type: boolean
       ushift-gitref:
         default: "main"
@@ -63,8 +63,9 @@ jobs:
 
       # Resolve the effective build parameters. The manual runs use the
       # explicitly provided inputs unless 'stable' is enabled. Stable manual
-      # runs and scheduled runs select the latest stable MicroShift tag and
-      # matching stable OKD version of the configured base release version.
+      # runs and scheduled runs select the latest stable MicroShift release
+      # published upstream and the matching stable OKD version of the same
+      # major.minor stream.
       - name: Resolve the build parameters
         id: parameters
         shell: bash
@@ -75,7 +76,7 @@ jobs:
           INPUT_OCP_BRANCH: ${{ inputs.ocp-branch }}
           INPUT_OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
           INPUT_BUILD: ${{ inputs.build }}
-          STABLE_BASE_VERSION: ${{ vars.STABLE_BASE_VERSION }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -85,21 +86,15 @@ jobs:
           build="${INPUT_BUILD}"
 
           if [ "${EVENT_NAME}" = "schedule" ] || [ "${INPUT_STABLE}" = "true" ]; then
-            if [ -z "${STABLE_BASE_VERSION}" ]; then
-              echo "ERROR: The 'STABLE_BASE_VERSION' repository variable is not set"
-              echo "       Set it to the base release version (e.g. '5.0') used by stable releases"
-              exit 1
-            fi
-
-            echo "Resolving the latest stable versions for the '${STABLE_BASE_VERSION}' base release version"
-            parameters="$(./src/release/resolve_stable_release.sh "${STABLE_BASE_VERSION}")"
+            echo "Resolving the latest stable release versions"
+            parameters="$(./src/release/resolve_stable_release.sh)"
             ushift_gitref="$(sed -n 's/^ushift-tag=//p' <<<"${parameters}")"
             okd_version_tag="$(sed -n 's/^okd-version-tag=//p' <<<"${parameters}")"
-            if [ -z "${ushift_gitref}" ] || [ -z "${okd_version_tag}" ]; then
-              echo "ERROR: Failed to resolve the stable versions for the '${STABLE_BASE_VERSION}' base release version"
+            ocp_branch="$(sed -n 's/^ocp-branch=//p' <<<"${parameters}")"
+            if [ -z "${ushift_gitref}" ] || [ -z "${okd_version_tag}" ] || [ -z "${ocp_branch}" ]; then
+              echo "ERROR: Failed to resolve the stable release versions"
               exit 1
             fi
-            ocp_branch="release-${STABLE_BASE_VERSION}"
             build="all"
           fi
 
@@ -169,7 +164,7 @@ jobs:
         with:
           ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
           okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
-          okd-release-image-aarch64: ${{ needs.ensure-okd.outputs.okd-target-registry }}/okd-release-arm64
+          okd-release-image-aarch64: ${{ needs.ensure-okd.outputs.okd-arm-target-registry }}/okd-release-arm64
           bootc-image-url: quay.io/centos-bootc/centos-bootc
           bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
           build: ${{ needs.generate-version.outputs.build }}
