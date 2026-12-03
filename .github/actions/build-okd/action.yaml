@@ -3,7 +3,7 @@ description: Reusable action to build OKD images
 
 inputs:
   ushift-gitref:
-    description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+    description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
     required: true
   okd-version-tag:
     description: OKD release version tag from https://quay.io/repository/okd/scos-release?tab=tags
@@ -12,10 +12,6 @@ inputs:
     description: Base Bootc image URL used in `make image` command
     required: false
     default: quay.io/centos-bootc/centos-bootc
-  bootc-image-tag:
-    description: Base Bootc image tag used in `make image` command
-    required: false
-    default: stream9
   target-arch:
     description: Target architecture for the OKD images
     required: true
@@ -45,6 +41,18 @@ runs:
       with:
         token: ${{ inputs.token }}
 
+    - name: Resolve the build parameters
+      id: parameters
+      shell: bash
+      run: |
+        # The OpenShift component repository branch and the bootc base image
+        # stream are derived from the MicroShift git ref: release tags map to
+        # 'release-X.Y' branches, and the versions prior to 4.21 use CentOS
+        # Stream 9 as the bootc base image.
+        cd ${GITHUB_WORKSPACE}/
+        echo "ocp-branch=$(./src/release/ocp_branch.sh "${{ inputs.ushift-gitref }}")" >> "${GITHUB_OUTPUT}"
+        echo "bootc-image-tag=$(./src/release/bootc_image_tag.sh "${{ inputs.ushift-gitref }}")" >> "${GITHUB_OUTPUT}"
+
     - name: Build and push OKD images to staging registry
       shell: bash
       run: |
@@ -57,7 +65,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           staging \
           "${{ inputs.okd-version-tag }}" \
-          "${{ inputs.ushift-gitref }}" \
+          "${{ steps.parameters.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"
 
     - name: Build MicroShift RPMs using staging OKD images
@@ -101,7 +109,7 @@ runs:
         make image \
           OKD_VERSION_TAG="${{ inputs.okd-version-tag }}" \
           BOOTC_IMAGE_URL="${{ inputs.bootc-image-url }}" \
-          BOOTC_IMAGE_TAG="${{ inputs.bootc-image-tag }}" \
+          BOOTC_IMAGE_TAG="${{ steps.parameters.outputs.bootc-image-tag }}" \
 
     - name: Run a test to verify that MicroShift is functioning properly
       shell: bash
@@ -129,7 +137,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           production \
           "${{ inputs.okd-version-tag }}" \
-          "${{ inputs.ushift-gitref }}" \
+          "${{ steps.parameters.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"
 
     # Uncomment this to enable tmate-debug on failure

@@ -129,15 +129,18 @@ make check              # Run linters (hadolint + shellcheck)
 - `.github/workflows/`: CI/CD workflows
   - `builders.yaml`: Pre-submit tests for builds
   - `installers.yaml`: Tests quickstart scripts
-  - `release.yaml`: Manual release workflow
-  - `release-okd.yaml`: Daily OKD ARM builds
+  - `release.yaml`: Manual and monthly scheduled stable release workflow
+    (stable runs resolve the highest stable upstream MicroShift release)
+  - `release-okd.yaml`: Daily OKD ARM builds; reusable "ensure available"
+    workflow called by `release.yaml`
 
 ## Multi-Architecture Support
 
 - x86_64 and aarch64 supported
 - ARM builds use custom OKD images at `ghcr.io/microshift-io/okd/okd-release-arm64`;
   the repository can be overridden to test upstream `arm64` releases once they
-  become available
+  become available; forks automatically redirect the default registry to
+  `ghcr.io/<owner>/okd`
 - Architecture detected automatically via `uname -m`
 - OKD ARM builds run daily at 03:00 UTC via GitHub Actions
 

@@ -58,18 +58,49 @@ Run [ShellCheck](https://github.com/koalaman/shellcheck) on all shell scripts an
 
 The workflow implements a build process producing MicroShift RPM packages, DEB
 packages and Bootc container image artifacts. It is executed manually by the
-repository maintainers - no scheduled runs are configured at this time.
+repository maintainers, or automatically on the first day of each month at 05:00 UTC to publish
+regular stable releases.
+
+The scheduled runs are built from the highest stable MicroShift release
+published by the upstream repository (the development `ec`/`rc` prereleases are
+excluded). The releases are compared by version rather than by their
+publication date, so a z-stream update of an older stream does not override a
+newer stable stream. The major.minor stream of that release selects the
+matching stable OKD version. The workflow fails without publishing anything if
+no stable versions are available, for example when the corresponding OKD
+stream has no stable release yet. The OKD version is selected from upstream
+AMD64 releases, even if its ARM payload has not been built yet.
+
+Manual runs can enable the boolean `stable` input to use the same resolution
+and build path as scheduled runs. This overrides the explicit MicroShift ref
+and OKD version. For example:
+
+```bash
+gh workflow run release.yaml --repo microshift-io/microshift \
+  --ref <branch> -f stable=true
+```
+
+This is a real release run, not a dry run: it can publish release assets and
+container images.
+
+Before building MicroShift, the workflow ensures that the OKD release images of
+the selected version are available for all of the supported architectures,
+building and testing them first when they are missing (see [OKD on Arm](#okd-on-arm)).
+The OpenShift component repositories are built from the branch derived from
+the MicroShift ref: release tags map to `release-<X.Y>`, and branch names are
+used as-is. A commit hash cannot be mapped to a component branch, so it is
+usable only when the OKD images of the selected version already exist.
 
 The following parameters determine the MicroShift source code branch and the OKD
-container image dependencies used during the build process.
+container image dependencies used during the build process. Manual runs with
+`stable` disabled use the explicitly provided inputs; stable runs resolve the
+parameters automatically as described above.
 * [MicroShift (OpenShift) branch](https://github.com/openshift/microshift/branches)
 * [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags), the
   same for all architectures
 
-The following actions are supported:
-* `packages`: Build MicroShift RPM and DEB packages
-* `bootc-image`: Build a MicroShift Bootc container image
-* `all`: Build all of the above
+Every run builds and publishes all of the supported artifacts: RPM and DEB
+packages and the Bootc container image.
 
 > Note: After the Bootc container image is built, a workflow step checks it by
 > attempting to run the container image and verifying that all the MicroShift
@@ -87,6 +118,31 @@ The workflow implements a build process producing a subset of OKD container imag
 artifacts that are required by MicroShift on the `aarch64` architecture. It runs
 every day at 03:00 UTC to make sure ARM artifacts are available for the latest
 OKD releases.
+
+The workflow verifies whether the production OKD release images of the selected
+version already exist, and reuses them without rebuilding. The missing images
+are built and pushed to a staging registry first, tested by building and running
+a MicroShift Bootc image with them, and only then promoted to the production
+registry. The workflow is also called as a reusable workflow by the MicroShift
+release procedure to ensure the OKD images are available before the build.
+`ushift-gitref` selects the MicroShift source that is built with the generated
+OKD image references and deployed to verify that the combination works. It
+defaults to `main` for standalone runs. The OpenShift component repositories
+are built from the branch derived from that ref: release tags map to
+`release-<X.Y>`, and branch names are used as-is. A commit hash cannot be
+mapped to a component branch.
+
+When the workflow runs from a repository other than `microshift-io/microshift`
+and the target registry is left at its default, the registry is automatically
+redirected to `ghcr.io/<owner>/okd`, keeping the availability check, build and
+promotion within the fork. Explicitly provided non-default registries are
+preserved. The MicroShift release procedure consumes the ARM payload from the
+same effective registry.
+
+> Note: The OKD packages published by a fork are private by default. They must
+> be made public (a one-time manual step in the package settings after the
+> first push) for the build containers and the runtime to consume them without
+> additional credentials.
 
 The router build keeps the upstream test-extension builder stage, using the
 OpenShift release Go builder image. Only the router runtime base is replaced

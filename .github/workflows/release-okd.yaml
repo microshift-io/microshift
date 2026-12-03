@@ -1,5 +1,10 @@
 name: release-okd
 # Workflow to build and release OKD container images
+#
+# The workflow verifies whether the production OKD release images of the
+# selected version already exist, and reuses them without rebuilding. The
+# missing images are built and tested from the staging registry before being
+# promoted to the production registry.
 
 on:
   schedule:
@@ -8,41 +13,66 @@ on:
     inputs:
       ushift-gitref:
         default: "main"
-        description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
+        description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
         type: string
       okd-version-tag:
         default: "latest"
         description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
         type: string
-      okd-target-registry:
+      okd-arm-target-registry:
         default: "ghcr.io/microshift-io/okd"
-        description: Target registry for the OKD release images for ARM
+        description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
+  workflow_call:
+    inputs:
+      ushift-gitref:
+        default: "main"
+        description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
+        type: string
+      okd-version-tag:
+        default: "latest"
+        description: OKD version tag from https://quay.io/repository/okd/scos-release?tab=tags
+        type: string
+      okd-arm-target-registry:
+        default: "ghcr.io/microshift-io/okd"
+        description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
+        type: string
+    outputs:
+      okd-arm-target-registry:
+        description: The effective OKD ARM target registry
+        value: ${{ jobs.check-okd-release-existence.outputs.okd-arm-target-registry }}
 
-# The workflow dispatch inputs are not inherited by the scheduled workflow runs.
-# Use environment variables to pass the inputs to the build action.
+# The workflow dispatch inputs are not inherited by the scheduled workflow runs,
+# while the reusable workflow calls provide their inputs explicitly. The 'inputs'
+# context covers both cases, and the environment variables hold the defaults
+# for the scheduled runs.
 env:
-  USHIFT_GITREF: ${{ github.event.inputs.ushift-gitref || 'main' }}
-  OKD_VERSION_TAG: ${{ github.event.inputs.okd-version-tag || 'latest' }}
-  OKD_TARGET_REGISTRY: ${{ github.event.inputs.okd-target-registry || 'ghcr.io/microshift-io/okd' }}
+  USHIFT_GITREF: ${{ inputs.ushift-gitref || 'main' }}
+  OKD_VERSION_TAG: ${{ inputs.okd-version-tag || 'latest' }}
+  OKD_ARM_TARGET_REGISTRY: ${{ inputs.okd-arm-target-registry || 'ghcr.io/microshift-io/okd' }}
 
 jobs:
-  build-okd-release:
-    name: Build OKD release images for ARM
+  check-okd-release-existence:
+    name: Check OKD release availability
     if: github.event_name != 'schedule' || github.repository == 'microshift-io/microshift'
-    runs-on: ubuntu-24.04-arm
-    # Export the detected OKD version as a job output so the cleanup job can use
-    # the same version. This prevents version mismatches if the build fails before
-    # version detection completes.
+    runs-on: ubuntu-24.04
+    # Export the resolved OKD version and the release availability as job
+    # outputs, so the other jobs use the exact same version. This prevents
+    # version mismatches if the workflow fails before the version resolution
+    # completes.
     outputs:
       okd-version-tag: ${{ steps.set-version.outputs.okd-version-tag }}
+      okd-arm-target-registry: ${{ steps.set-registry.outputs.okd-arm-target-registry }}
+      exists: ${{ steps.check-production.outputs.exists }}
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
 
-      # Always get the latest available 'amd64' OKD version tag and attempt
-      # to build 'arm64' images for it
+      # Get the latest available 'amd64' OKD version tag and attempt to build
+      # 'arm64' images for it. The step is skipped when an explicit version is
+      # provided by the workflow inputs.
       - name: Detect OKD version tag
+        if: env.OKD_VERSION_TAG == 'latest'
         id: detect-okd-version
         uses: ./.github/actions/okd-version
         with:
@@ -50,8 +80,6 @@ jobs:
 
       # Determine which OKD version to use (user-specified OR auto-detected) and
       # capture it as a step output so it can be exported as a job output.
-      # This ensures the cleanup job uses the exact same version as the build job,
-      # preventing cleanup from targeting wrong staging images.
       - name: Set OKD version for reuse
         id: set-version
         run: |
@@ -59,26 +87,71 @@ jobs:
           echo "okd-version-tag=${VERSION}" >> $GITHUB_OUTPUT
           echo "Using OKD version: ${VERSION}"
 
-      - name: Run the OKD release images build action
-        uses: ./.github/actions/build-okd
-        with:
-          ushift-gitref: ${{ env.USHIFT_GITREF }}
-          okd-version-tag: ${{ steps.set-version.outputs.okd-version-tag }}
-          target-arch: arm64
-          target-registry: ${{ env.OKD_TARGET_REGISTRY }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+      # Redirect the default OKD ARM target registry to the fork's own namespace
+      # when the workflow runs from a repository other than the upstream one,
+      # so that the availability check, build and promotion stay within the
+      # fork. Explicitly provided non-default registries are preserved.
+      - name: Resolve the OKD ARM target registry
+        id: set-registry
+        shell: bash
+        env:
+          REQUESTED_REGISTRY: ${{ env.OKD_ARM_TARGET_REGISTRY }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          registry="${REQUESTED_REGISTRY}"
+          if [ "${registry}" = "ghcr.io/microshift-io/okd" ] && [ "${REPOSITORY}" != "microshift-io/microshift" ]; then
+            owner="$(echo "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+            registry="ghcr.io/${owner}/okd"
+          fi
+          echo "okd-arm-target-registry=${registry}" >> "${GITHUB_OUTPUT}"
+          echo "Using OKD ARM target registry: ${registry}"
 
-  cleanup-staging:
-    name: Cleanup staging registry
-    needs: build-okd-release
-    if: (success() || failure()) && needs.build-okd-release.outputs.okd-version-tag != ''
-    runs-on: ubuntu-latest
+      # Reuse the existing production release images when they are available,
+      # and only build and test the images when they are missing
+      - name: Check the production OKD release images
+        id: check-production
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ./src/okd/release_exists.sh \
+              "${{ steps.set-version.outputs.okd-version-tag }}" \
+              arm64 \
+              "${{ steps.set-registry.outputs.okd-arm-target-registry }}" ; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  build-okd-release:
+    name: Build OKD release images for ARM
+    needs: check-okd-release-existence
+    if: needs.check-okd-release-existence.outputs.exists != 'true'
+    runs-on: ubuntu-24.04-arm
+    # Hold the shared staging registry lock through build, promotion and
+    # cleanup, including when this workflow is called by the release workflow.
+    concurrency:
+      group: release-okd-staging
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
 
+      - name: Run the OKD release images build action
+        uses: ./.github/actions/build-okd
+        with:
+          ushift-gitref: ${{ env.USHIFT_GITREF }}
+          okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
+          target-arch: arm64
+          target-registry: ${{ needs.check-okd-release-existence.outputs.okd-arm-target-registry }}
+          token: ${{ github.token }}
+
+      # Cleanup stays under the same lock and runs even if the build fails.
+      # When production images are reused, the entire job is skipped.
       - name: Run cleanup of staging OKD images
+        if: always()
         uses: ./.github/actions/cleanup-okd
         with:
-          okd-version-tag: ${{ needs.build-okd-release.outputs.okd-version-tag }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+          okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
+          token: ${{ github.token }}

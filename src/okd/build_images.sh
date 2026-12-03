@@ -7,6 +7,7 @@ export LANG=C.UTF-8
 # Production registry - must be provided via TARGET_REGISTRY environment variable
 # or defaults to the upstream registry if not specified
 PRODUCTION_REGISTRY="${TARGET_REGISTRY:-ghcr.io/microshift-io/okd}"
+SCRIPTDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Automatically derive staging registry by appending '/okd-staging' subpath
 STAGING_REGISTRY="$(dirname "${PRODUCTION_REGISTRY}")/okd-staging"
 PULL_SECRET=${PULL_SECRET:-~/.pull-secret.json}
@@ -33,6 +34,9 @@ usage() {
   echo "  list-packages <okd-version>"
   echo "      Output list of staging package names for cleanup"
   echo ""
+  echo "  list-images <okd-version> [target-arch] [registry]"
+  echo "      Output list of the component image references of the release"
+  echo ""
   echo "Arguments:"
   echo "  okd-version: The version of OKD (see https://amd64.origin.releases.ci.openshift.org/)"
   echo "  ocp-branch:  The branch of OCP to build (e.g. release-4.19)"
@@ -57,13 +61,10 @@ check_podman_login() {
 }
 
 check_release_image_exists() {
-  # Check if the release image exists, hardcoding the architecture to amd64 as
-  # the source release image is only available for the amd64 architecture
-  if skopeo inspect \
-    --override-os="linux" \
-    --override-arch="amd64" \
-    --format "Digest: {{.Digest}}" "docker://${OKD_RELEASE_IMAGE}" &>/dev/null ; then
-    echo "The '${OKD_RELEASE_IMAGE}' release image already exists. Exiting..."
+  # Use the same completeness check as the workflow. An existing wrapper is
+  # insufficient: missing or invalid component images must be republished.
+  if "${SCRIPTDIR}/release_exists.sh" "${OKD_VERSION}" "${TARGET_ARCH}" "${TARGET_REGISTRY}" ; then
+    echo "The '${OKD_RELEASE_IMAGE}' release and its component images already exist. Exiting..."
     exit 0
   fi
 }
@@ -498,7 +499,8 @@ retag_staging_to_production() {
 # Staging mode: build images locally and push to staging registry
 push_staging() {
   check_podman_login
-  check_release_image_exists
+  # Promotion needs local staging images, so rebuild even if an earlier run
+  # left a complete staging release in the registry.
   build_okd_images
   push_okd_images
   echo ""
@@ -514,6 +516,8 @@ push_production() {
   check_release_image_exists
   retag_staging_to_production
   push_okd_images
+  # Do not report success until the production release is complete.
+  "${SCRIPTDIR}/release_exists.sh" "${OKD_VERSION}" "${TARGET_ARCH}" "${TARGET_REGISTRY}"
 }
 
 # List packages mode: output staging package names for cleanup
@@ -542,6 +546,21 @@ list_packages() {
   printf '%s\n' "${packages[@]}"
 }
 
+# List images mode: output the component image references of the release
+list_images() {
+  # Derive the image references from the images array
+  # This ensures the image list stays in sync with actual builds
+  for key in "${!images[@]}"; do
+    # Skip haproxy-router for non-ARM64 architectures (see TODO at line 99)
+    # haproxy28 package implementation for amd64 is not yet available
+    if [ "${TARGET_ARCH}" != "arm64" ] && [ "${key}" = "haproxy-router" ] ; then
+      continue
+    fi
+
+    echo "${images[$key]}"
+  done
+}
+
 #
 # Main
 #
@@ -562,8 +581,20 @@ if [[ "${MODE}" == "list-packages" ]]; then
   TARGET_ARCH="arm64"
 fi
 
+# Handle list-images mode (mode + version + optional architecture and registry)
+if [[ "${MODE}" == "list-images" ]]; then
+  if [[ $# -lt 2 || $# -gt 4 ]]; then
+    echo "ERROR: 'list-images' requires 2 to 4 arguments: mode, okd-version, [target-arch] and [registry]"
+    usage
+  fi
+  OKD_VERSION="$2"
+  TARGET_ARCH="${3:-arm64}"
+  TARGET_REGISTRY="${4:-${PRODUCTION_REGISTRY}}"
+  OKD_RELEASE_IMAGE="${TARGET_REGISTRY}/okd-release-${TARGET_ARCH}:${OKD_VERSION}"
+fi
+
 # Staging/production modes require exactly 4 arguments
-if [[ "${MODE}" != "list-packages" ]]; then
+if [[ "${MODE}" != "list-packages" && "${MODE}" != "list-images" ]]; then
   if [[ $# -ne 4 ]]; then
     usage
   fi
@@ -626,6 +657,8 @@ images=(
 # Execute based on mode
 if [[ "${MODE}" == "list-packages" ]]; then
   list_packages
+elif [[ "${MODE}" == "list-images" ]]; then
+  list_images
 elif [[ "${MODE}" == "staging" ]]; then
   check_prereqs
   push_staging
