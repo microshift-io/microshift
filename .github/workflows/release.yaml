@@ -202,6 +202,9 @@ jobs:
             /mnt/release/microshift-debs-*.tgz
             /mnt/release/microshift-src.tgz
           overwrite_files: true
+          # The 'latest' designation is decided by the version comparison of
+          # the final release job instead of the publication date
+          make_latest: "false"
 
       - name: Login to GitHub Container Registry
         uses: ./.github/actions/podman-login
@@ -223,6 +226,11 @@ jobs:
   release-microshift:
     needs: [generate-version, build-microshift]
     runs-on: ubuntu-24.04
+    # Serialize the latest-release comparison and promotion across release runs.
+    concurrency:
+      group: microshift-release-promotion
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
@@ -266,3 +274,12 @@ jobs:
         with:
           tag_name: ${{ steps.version.outputs.version }}
           body_path: /tmp/release.md
+          make_latest: "false"
+
+      # Promote by version, not publication date, after all artifacts are published.
+      - name: Mark the release as latest when it is the most recent version
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.version }}
+        run: |
+          ./src/release/mark_latest_release.sh "${RELEASE_TAG}"
