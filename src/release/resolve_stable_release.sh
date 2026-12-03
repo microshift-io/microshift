@@ -44,13 +44,16 @@ fi
 tags=""
 page=1
 while : ; do
-    batch="$(curl -fsSL "${auth_args[@]}" "${USHIFT_RELEASES_API}?per_page=100&page=${page}" \
-        | jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name')" || {
+    page_json="$(curl -fsSL "${auth_args[@]}" "${USHIFT_RELEASES_API}?per_page=100&page=${page}")" || {
         echo "ERROR: Failed to query the MicroShift releases from '${USHIFT_RELEASES_API}'" >&2
         exit 1
     }
-    # An empty page marks the end of the release list
-    [ -z "${batch}" ] && break
+    # An empty page marks the end of the release list. The termination is
+    # based on the raw page length, not on the filtered output, so that a
+    # page containing only drafts and prereleases does not end the scan
+    # before the later pages are considered.
+    [ "$(jq 'length' <<<"${page_json}")" -eq 0 ] && break
+    batch="$(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<<"${page_json}")"
     tags="${tags}${batch}"$'\n'
     page=$((page + 1))
 done
