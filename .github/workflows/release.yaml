@@ -226,6 +226,11 @@ jobs:
   release-microshift:
     needs: [generate-version, build-microshift]
     runs-on: ubuntu-24.04
+    # Serialize the latest-release comparison and promotion across release runs.
+    concurrency:
+      group: microshift-release-promotion
+      queue: max
+      cancel-in-progress: false
     steps:
       - name: Check out MicroShift upstream repository
         uses: actions/checkout@v4
