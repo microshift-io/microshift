@@ -23,10 +23,6 @@ on:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
-      bootc-image-tag:
-        default: "stream10"
-        description: Bootc base image tag used to test the OKD images
-        type: string
   workflow_call:
     inputs:
       ushift-gitref:
@@ -41,10 +37,6 @@ on:
         default: "ghcr.io/microshift-io/okd"
         description: Target registry for the OKD release images for ARM (the default is redirected to the fork's own registry)
         type: string
-      bootc-image-tag:
-        default: "stream10"
-        description: Bootc base image tag used to test the OKD images
-        type: string
     outputs:
       okd-arm-target-registry:
         description: The effective OKD ARM target registry
@@ -58,7 +50,6 @@ env:
   USHIFT_GITREF: ${{ inputs.ushift-gitref || 'main' }}
   OKD_VERSION_TAG: ${{ inputs.okd-version-tag || 'latest' }}
   OKD_ARM_TARGET_REGISTRY: ${{ inputs.okd-arm-target-registry || 'ghcr.io/microshift-io/okd' }}
-  BOOTC_IMAGE_TAG: ${{ inputs.bootc-image-tag || 'stream10' }}
 
 jobs:
   check-okd-release-existence:
@@ -152,7 +143,6 @@ jobs:
         with:
           ushift-gitref: ${{ env.USHIFT_GITREF }}
           okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
-          bootc-image-tag: ${{ env.BOOTC_IMAGE_TAG }}
           target-arch: arm64
           target-registry: ${{ needs.check-okd-release-existence.outputs.okd-arm-target-registry }}
           token: ${{ github.token }}

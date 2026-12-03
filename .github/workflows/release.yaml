@@ -129,7 +129,6 @@ jobs:
     with:
       ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
       okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
-      bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
     secrets: inherit
 
   build-microshift:
