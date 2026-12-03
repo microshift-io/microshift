@@ -24,10 +24,6 @@ on:
         default: "main"
         description: MicroShift git ref (branch, tag, commit) from https://github.com/openshift/microshift/branches
         type: string
-      ocp-branch:
-        default: "main"
-        description: Branch used to build OpenShift components if the OKD ARM payload is missing
-        type: string
       okd-version-tag:
         default: "latest"
         description: OKD version tag ('latest' auto-detects) from https://quay.io/repository/okd/scos-release?tab=tags
@@ -49,7 +45,6 @@ jobs:
     outputs:
       build-timestamp: ${{ steps.timestamp.outputs.value }}
       ushift-gitref: ${{ steps.parameters.outputs.ushift-gitref }}
-      ocp-branch: ${{ steps.parameters.outputs.ocp-branch }}
       okd-version-tag: ${{ steps.parameters.outputs.okd-version-tag }}
       build: ${{ steps.parameters.outputs.build }}
       bootc-image-tag: ${{ steps.set-bootc-image-tag.outputs.bootc-image-tag }}
@@ -73,7 +68,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_STABLE: ${{ inputs.stable }}
           INPUT_USHIFT_GITREF: ${{ inputs.ushift-gitref }}
-          INPUT_OCP_BRANCH: ${{ inputs.ocp-branch }}
           INPUT_OKD_VERSION_TAG: ${{ inputs.okd-version-tag }}
           INPUT_BUILD: ${{ inputs.build }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -81,7 +75,6 @@ jobs:
           set -euo pipefail
 
           ushift_gitref="${INPUT_USHIFT_GITREF}"
-          ocp_branch="${INPUT_OCP_BRANCH:-main}"
           okd_version_tag="${INPUT_OKD_VERSION_TAG}"
           build="${INPUT_BUILD}"
 
@@ -90,8 +83,7 @@ jobs:
             parameters="$(./src/release/resolve_stable_release.sh)"
             ushift_gitref="$(sed -n 's/^ushift-tag=//p' <<<"${parameters}")"
             okd_version_tag="$(sed -n 's/^okd-version-tag=//p' <<<"${parameters}")"
-            ocp_branch="$(sed -n 's/^ocp-branch=//p' <<<"${parameters}")"
-            if [ -z "${ushift_gitref}" ] || [ -z "${okd_version_tag}" ] || [ -z "${ocp_branch}" ]; then
+            if [ -z "${ushift_gitref}" ] || [ -z "${okd_version_tag}" ]; then
               echo "ERROR: Failed to resolve the stable release versions"
               exit 1
             fi
@@ -115,7 +107,6 @@ jobs:
           fi
 
           echo "ushift-gitref=${ushift_gitref}" >> "${GITHUB_OUTPUT}"
-          echo "ocp-branch=${ocp_branch}" >> "${GITHUB_OUTPUT}"
           echo "okd-version-tag=${okd_version_tag}" >> "${GITHUB_OUTPUT}"
           echo "build=${build}" >> "${GITHUB_OUTPUT}"
 
@@ -137,7 +128,6 @@ jobs:
     uses: ./.github/workflows/release-okd.yaml
     with:
       ushift-gitref: ${{ needs.generate-version.outputs.ushift-gitref }}
-      ocp-branch: ${{ needs.generate-version.outputs.ocp-branch }}
       okd-version-tag: ${{ needs.generate-version.outputs.okd-version-tag }}
       bootc-image-tag: ${{ needs.generate-version.outputs.bootc-image-tag }}
     secrets: inherit

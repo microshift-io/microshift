@@ -13,11 +13,7 @@ on:
     inputs:
       ushift-gitref:
         default: "main"
-        description: MicroShift git ref used to validate the OKD payload
-        type: string
-      ocp-branch:
-        default: "main"
-        description: Branch used to build the OpenShift component repositories
+        description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
         type: string
       okd-version-tag:
         default: "latest"
@@ -35,11 +31,7 @@ on:
     inputs:
       ushift-gitref:
         default: "main"
-        description: MicroShift git ref used to validate the OKD payload
-        type: string
-      ocp-branch:
-        default: "main"
-        description: Branch used to build the OpenShift component repositories
+        description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
         type: string
       okd-version-tag:
         default: "latest"
@@ -64,7 +56,6 @@ on:
 # for the scheduled runs.
 env:
   USHIFT_GITREF: ${{ inputs.ushift-gitref || 'main' }}
-  OCP_BRANCH: ${{ inputs.ocp-branch || 'main' }}
   OKD_VERSION_TAG: ${{ inputs.okd-version-tag || 'latest' }}
   OKD_ARM_TARGET_REGISTRY: ${{ inputs.okd-arm-target-registry || 'ghcr.io/microshift-io/okd' }}
   BOOTC_IMAGE_TAG: ${{ inputs.bootc-image-tag || 'stream10' }}
@@ -160,7 +151,6 @@ jobs:
         uses: ./.github/actions/build-okd
         with:
           ushift-gitref: ${{ env.USHIFT_GITREF }}
-          ocp-branch: ${{ env.OCP_BRANCH }}
           okd-version-tag: ${{ needs.check-okd-release-existence.outputs.okd-version-tag }}
           bootc-image-tag: ${{ env.BOOTC_IMAGE_TAG }}
           target-arch: arm64

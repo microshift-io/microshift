@@ -71,8 +71,8 @@ even if its ARM payload has not been built yet.
 
 Manual runs can enable the boolean `stable` input to use the same resolution
 and build path as scheduled runs. This overrides the explicit MicroShift ref,
-OpenShift branch, OKD version and artifact selection, and always builds all
-artifacts. For example:
+OKD version and artifact selection, and always builds all artifacts. For
+example:
 
 ```bash
 gh workflow run release.yaml --repo microshift-io/microshift \
@@ -85,9 +85,10 @@ container images.
 Before building MicroShift, the workflow ensures that the OKD release images of
 the selected version are available for all of the supported architectures,
 building and testing them first when they are missing (see [OKD on Arm](#okd-on-arm)).
-Stable runs use the `release-<X.Y>` branch of the resolved stream for the
-OpenShift component repositories. Other manual runs can set `ocp-branch`
-explicitly (default: `main`).
+The OpenShift component repositories are built from the branch derived from
+the MicroShift ref: release tags map to `release-<X.Y>`, and branch names are
+used as-is. A commit hash cannot be mapped to a component branch, so it is
+usable only when the OKD images of the selected version already exist.
 
 The following parameters determine the MicroShift source code branch and the OKD
 container image dependencies used during the build process. Manual runs with
@@ -125,12 +126,12 @@ are built and pushed to a staging registry first, tested by building and running
 a MicroShift Bootc image with them, and only then promoted to the production
 registry. The workflow is also called as a reusable workflow by the MicroShift
 release procedure to ensure the OKD images are available before the build.
-`ocp-branch` is passed as-is to the OpenShift component builder.
-`ushift-gitref` independently selects the MicroShift source used to validate
-the staged OKD payload. Both default to `main` for standalone runs. The two
-differ in stable runs, which validate against a specific MicroShift release
-tag while building the OpenShift components from `release-<X.Y>` branches,
-because the MicroShift tag does not exist in the component repositories.
+`ushift-gitref` selects the MicroShift source that is built with the generated
+OKD image references and deployed to verify that the combination works. It
+defaults to `main` for standalone runs. The OpenShift component repositories
+are built from the branch derived from that ref: release tags map to
+`release-<X.Y>`, and branch names are used as-is. A commit hash cannot be
+mapped to a component branch.
 
 When the workflow runs from a repository other than `microshift-io/microshift`
 and the target registry is left at its default, the registry is automatically

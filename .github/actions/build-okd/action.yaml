@@ -3,10 +3,7 @@ description: Reusable action to build OKD images
 
 inputs:
   ushift-gitref:
-    description: MicroShift git ref used to validate the OKD payload
-    required: true
-  ocp-branch:
-    description: Branch used to build the OpenShift component repositories
+    description: MicroShift git ref built and deployed with the generated OKD images to verify compatibility
     required: true
   okd-version-tag:
     description: OKD release version tag from https://quay.io/repository/okd/scos-release?tab=tags
@@ -48,10 +45,18 @@ runs:
       with:
         token: ${{ inputs.token }}
 
+    - name: Resolve the OpenShift component branch
+      id: ocp-branch
+      shell: bash
+      run: |
+        # The branch of the OpenShift component repositories is derived from the
+        # MicroShift git ref: release tags map to 'release-X.Y' branches, and
+        # branch names are used as-is.
+        cd ${GITHUB_WORKSPACE}/
+        echo "ocp-branch=$(./src/release/ocp_branch.sh "${{ inputs.ushift-gitref }}")" >> "${GITHUB_OUTPUT}"
+
     - name: Build and push OKD images to staging registry
       shell: bash
-      env:
-        OCP_BRANCH: ${{ inputs.ocp-branch }}
       run: |
         set -euo pipefail
 
@@ -62,7 +67,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           staging \
           "${{ inputs.okd-version-tag }}" \
-          "${OCP_BRANCH}" \
+          "${{ steps.ocp-branch.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"
 
     - name: Build MicroShift RPMs using staging OKD images
@@ -125,8 +130,6 @@ runs:
     - name: Push OKD images to production registry
       if: success()
       shell: bash
-      env:
-        OCP_BRANCH: ${{ inputs.ocp-branch }}
       run: |
         set -euo pipefail
 
@@ -136,7 +139,7 @@ runs:
         TARGET_REGISTRY="${{ inputs.target-registry }}" ./src/okd/build_images.sh \
           production \
           "${{ inputs.okd-version-tag }}" \
-          "${OCP_BRANCH}" \
+          "${{ steps.ocp-branch.outputs.ocp-branch }}" \
           "${{ inputs.target-arch }}"
 
     # Uncomment this to enable tmate-debug on failure
