@@ -198,6 +198,56 @@ replace_multus_assets() {
     done
 }
 
+replace_console_assets() {
+    local -r okd_url=$1
+    local -r okd_releaseTag=$2
+    local -r console_dir="${MICROSHIFT_ROOT}/assets/optional/console"
+
+    if [ ! -d "${console_dir}" ] ; then
+        echo "[${ARCH}] Console assets directory not found, skipping console image replacement"
+        return 0
+    fi
+
+    local -r temp_json="$(mktemp "/tmp/release-console-${ARCH}.XXXXX.json")"
+
+    # Install the yq tool
+    "${MICROSHIFT_ROOT}"/scripts/fetch_tools.sh yq
+
+    # Use OKD branding for community builds
+    sed -i 's/--branding=ocp/--branding=okd/' "${console_dir}/03-deployment.yaml"
+
+    local -r console_release_json="${console_dir}/release-console-${ARCH}.json"
+    local -r kustomization_arch_file="${console_dir}/kustomization.${ARCH}.yaml"
+    local -r expected_goarch="${UNAME_TO_GOARCH_MAP[${ARCH}]}"
+
+    for container in console haproxy-router-haproxy32 ; do
+        local image_with_hash
+        image_with_hash=$(oc_release_info "${okd_url}" "${okd_releaseTag}" "${container}")
+
+        local img_arch
+        if ! img_arch=$(skopeo inspect --config "docker://${image_with_hash}" | jq -er '.architecture') ; then
+            echo "ERROR: [${ARCH}] cannot inspect '${container}' image '${image_with_hash}'" >&2
+            exit 1
+        fi
+        if [ "${img_arch}" != "${expected_goarch}" ] ; then
+            echo "WARNING: [${ARCH}] OKD '${container}' image '${image_with_hash}' has arch '${img_arch}' (expected '${expected_goarch}'); keeping existing reference"
+            continue
+        fi
+
+        echo "[${ARCH}] Replacing '${container}' with '${image_with_hash}'"
+        local image_name="${image_with_hash%%@*}"
+        local image_hash="${image_with_hash##*@}"
+
+        "${MICROSHIFT_ROOT}"/_output/bin/yq eval \
+            ".images[] |= select(.name == \"${container}\") |= (.newName = \"${image_name}\" | .digest = \"${image_hash}\")" \
+            -i "${kustomization_arch_file}"
+
+        jq --arg container "${container}" --arg img "${image_with_hash}" \
+            '.images[$container] = $img' "${console_release_json}" >"${temp_json}"
+        mv "${temp_json}" "${console_release_json}"
+    done
+}
+
 fix_rpm_spec() {
     # Fix the RPM spec by removing the microshift-networking package hard dependency
     sed -i 's/Requires: microshift-networking/Recommends: microshift-networking/' "${MICROSHIFT_ROOT}/packaging/rpm/microshift.spec"
@@ -209,6 +259,7 @@ usage() {
     echo "$(basename "$0") --replace         OKD_URL RELEASE_TAG    replace MicroShift assets with OKD upstream images"
     echo "$(basename "$0") --replace-kindnet OKD_URL RELEASE_TAG    replace Kindnet assets with OKD upstream images"
     echo "$(basename "$0") --replace-multus  OKD_URL RELEASE_TAG    replace Multus assets with OKD upstream images"
+    echo "$(basename "$0") --replace-console OKD_URL RELEASE_TAG    replace Console assets with OKD upstream images"
     exit 1
 }
 
@@ -233,6 +284,10 @@ case "$1" in
 --replace-multus)
     verify_okd_release    "$2" "$3"
     replace_multus_assets "$2" "$3"
+    ;;
+--replace-console)
+    verify_okd_release     "$2" "$3"
+    replace_console_assets "$2" "$3"
     ;;
 --verify)
     verify_okd_release "$2" "$3"

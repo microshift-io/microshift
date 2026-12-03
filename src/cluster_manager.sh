@@ -16,6 +16,9 @@ API_SERVER_PORT="${API_SERVER_PORT:-6443}"
 VG_NAME="${VG_NAME:-myvg1}"
 ISOLATED_NETWORK="${ISOLATED_NETWORK:-0}"
 EXPOSE_KUBEAPI_PORT="${EXPOSE_KUBEAPI_PORT:-0}"
+EXPOSE_CONSOLE_PORT="${EXPOSE_CONSOLE_PORT:-0}"
+CONSOLE_HTTPS_PORT="${CONSOLE_HTTPS_PORT:-8443}"
+CONSOLE_HTTP_PORT="${CONSOLE_HTTP_PORT:-8080}"
 
 if [ -z "${VG_NAME}" ]; then
     echo "ERROR: VG_NAME is required" >&2
@@ -166,6 +169,14 @@ _add_node() {
         port_opts="-p ${API_SERVER_PORT}:${API_SERVER_PORT}"
         echo -e "apiServer:\n  subjectAltNames:\n    - $(_get_hostname)" | sudo tee "${EXTRA_CONFIG}" >/dev/null
         mount_opts="--volume ${EXTRA_CONFIG}:/etc/microshift/config.d/api_server.yaml:ro"
+    fi
+    if [ "${EXPOSE_CONSOLE_PORT}" = "1" ]; then
+        # Match the quickstart workflow: publish HTTPS and HTTP, and point the
+        # router at 127.0.0.1.nip.io so the console Route resolves on the host.
+        local console_dns_config="${EXTRA_CONFIG%.*}-console-dns.yaml"
+        printf 'dns:\n  baseDomain: 127.0.0.1.nip.io\n' | sudo tee "${console_dns_config}" >/dev/null
+        port_opts="${port_opts} -p ${CONSOLE_HTTPS_PORT}:443 -p ${CONSOLE_HTTP_PORT}:80"
+        mount_opts="${mount_opts} --volume ${console_dns_config}:/etc/microshift/config.d/02-dns-nip.io.yaml:ro"
     fi
 
     local rc=0

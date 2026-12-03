@@ -23,6 +23,7 @@ ENV WITH_KINDNET=${WITH_KINDNET:-1}
 ENV WITH_TOPOLVM=${WITH_TOPOLVM:-1}
 ENV WITH_OLM=${WITH_OLM:-0}
 ENV WITH_MULTUS=${WITH_MULTUS:-0}
+ENV WITH_CONSOLE=${WITH_CONSOLE:-0}
 ENV EMBED_CONTAINER_IMAGES=${EMBED_CONTAINER_IMAGES:-0}
 ENV EMBED_TEST_IMAGE=${EMBED_TEST_IMAGE:-0}
 
@@ -44,6 +45,9 @@ RUN ${REPO_CONFIG_SCRIPT} -create ${USHIFT_RPM_REPO_PATH} && \
     fi && \
     if [ "${WITH_MULTUS}" = "1" ] ; then \
         dnf install -y microshift-multus microshift-multus-release-info ; \
+    fi && \
+    if [ "${WITH_CONSOLE}" = "1" ] ; then \
+        dnf install -y microshift-console microshift-console-release-info ; \
     fi && \
     ${REPO_CONFIG_SCRIPT} -delete && \
     rm -vf  ${REPO_CONFIG_SCRIPT} && \
