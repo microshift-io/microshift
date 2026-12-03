@@ -2,14 +2,17 @@
 set -euo pipefail
 
 # Resolve the versions for a regular stable release:
-# - the MicroShift release tag from the latest stable (non-prerelease)
+# - the MicroShift release tag from the highest stable (non-prerelease)
 #   release published by the upstream repository
 # - the OKD release version from the corresponding major.minor stream
 #
 # The development versions ('ec'/'rc' tags) are published as prereleases and
-# are excluded from the selection. The upstream OKD releases are queried
-# independently of the ARM availability. The release workflow builds the
-# matching ARM payload when it is not available yet.
+# are excluded from the selection. The releases are compared by version, not
+# by their publication date, so that a z-stream update of an older stream
+# does not override a newer stable stream (the GitHub 'latest' designation
+# follows the publication date and is not used). The upstream OKD releases
+# are queried independently of the ARM availability. The release workflow
+# builds the matching ARM payload when it is not available yet.
 
 USHIFT_RELEASES_API=${USHIFT_RELEASES_API:-https://api.github.com/repos/openshift/microshift/releases}
 OKD_AMD64_REGISTRY=${OKD_AMD64_REGISTRY:-quay.io/okd}
@@ -17,7 +20,7 @@ OKD_AMD64_REGISTRY=${OKD_AMD64_REGISTRY:-quay.io/okd}
 usage() {
     echo "Usage: $(basename "$0")" >&2
     echo "" >&2
-    echo "Resolve the latest stable MicroShift release tag and the matching stable OKD" >&2
+    echo "Resolve the highest stable MicroShift release tag and the matching stable OKD" >&2
     echo "version of the same major.minor stream." >&2
     exit 1
 }
@@ -29,24 +32,31 @@ if [ $# -ne 0 ]; then
     usage
 fi
 
-# Select the latest stable MicroShift release. The '/latest' endpoint returns
-# the most recently published release that is neither a draft nor a
-# prerelease, so the development ('ec'/'rc') versions are excluded. The tag
-# pattern is verified as well to not depend solely on the release flags.
+# Select the highest stable MicroShift release. List the releases page by
+# page, keeping only the published (non-draft, non-prerelease) ones with the
+# stable 'X.Y.Z[-<timestamp>.pN]' tag format, which also excludes the
+# development ('ec'/'rc') and the legacy ('microshift-X.Y.Z', 'vN.N',
+# 'nightly') tags.
 auth_args=()
 if [ -n "${GITHUB_TOKEN:-}" ]; then
     auth_args+=(--header "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
-ushift_tag="$(curl -fsSL "${auth_args[@]}" "${USHIFT_RELEASES_API}/latest" | jq -r '.tag_name')" || {
-    echo "ERROR: Failed to query the latest MicroShift release from '${USHIFT_RELEASES_API}'" >&2
-    exit 1
-}
-if [ -z "${ushift_tag}" ] || [ "${ushift_tag}" = "null" ]; then
-    echo "ERROR: No stable MicroShift release found at '${USHIFT_RELEASES_API}/latest'" >&2
-    exit 1
-fi
-if [[ "${ushift_tag}" =~ -ec\.|-rc\. ]]; then
-    echo "ERROR: The latest MicroShift release '${ushift_tag}' is a development version" >&2
+tags=""
+page=1
+while : ; do
+    batch="$(curl -fsSL "${auth_args[@]}" "${USHIFT_RELEASES_API}?per_page=100&page=${page}" \
+        | jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name')" || {
+        echo "ERROR: Failed to query the MicroShift releases from '${USHIFT_RELEASES_API}'" >&2
+        exit 1
+    }
+    # An empty page marks the end of the release list
+    [ -z "${batch}" ] && break
+    tags="${tags}${batch}"$'\n'
+    page=$((page + 1))
+done
+ushift_tag="$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+\.p[0-9]+)?$' <<<"${tags}" | sort -V | tail -n 1 || true)"
+if [ -z "${ushift_tag}" ]; then
+    echo "ERROR: No stable MicroShift release found in '${USHIFT_RELEASES_API}'" >&2
     exit 1
 fi
 
@@ -76,4 +86,3 @@ fi
 
 echo "ushift-tag=${ushift_tag}"
 echo "okd-version-tag=${okd_version_tag}"
-echo "ocp-branch=release-${BASE_VERSION}"

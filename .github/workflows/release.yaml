@@ -7,7 +7,7 @@ name: release-packages-and-images
 # The workflow is executed manually by the repository maintainers, or
 # automatically on a monthly schedule to publish regular stable releases. The
 # scheduled runs and manual runs with 'stable' enabled are built from the
-# latest stable MicroShift release published upstream and the matching stable
+# highest stable MicroShift release published upstream and the matching stable
 # OKD version of the same major.minor stream.
 
 on:
@@ -18,7 +18,7 @@ on:
     inputs:
       stable:
         default: false
-        description: Resolve the latest stable versions and build all artifacts (overrides other inputs)
+        description: Resolve the highest stable versions and build all artifacts (overrides other inputs)
         type: boolean
       ushift-gitref:
         default: "main"
@@ -58,7 +58,7 @@ jobs:
 
       # Resolve the effective build parameters. The manual runs use the
       # explicitly provided inputs unless 'stable' is enabled. Stable manual
-      # runs and scheduled runs select the latest stable MicroShift release
+      # runs and scheduled runs select the highest stable MicroShift release
       # published upstream and the matching stable OKD version of the same
       # major.minor stream.
       - name: Resolve the build parameters

@@ -61,13 +61,15 @@ packages and Bootc container image artifacts. It is executed manually by the
 repository maintainers, or automatically on the first day of each month at 05:00 UTC to publish
 regular stable releases.
 
-The scheduled runs are built from the latest stable MicroShift release
+The scheduled runs are built from the highest stable MicroShift release
 published by the upstream repository (the development `ec`/`rc` prereleases are
-excluded). The major.minor stream of that release selects the matching stable
-OKD version. The workflow fails without publishing anything if no stable
-versions are available, for example when the corresponding OKD stream has no
-stable release yet. The OKD version is selected from upstream AMD64 releases,
-even if its ARM payload has not been built yet.
+excluded). The releases are compared by version rather than by their
+publication date, so a z-stream update of an older stream does not override a
+newer stable stream. The major.minor stream of that release selects the
+matching stable OKD version. The workflow fails without publishing anything if
+no stable versions are available, for example when the corresponding OKD
+stream has no stable release yet. The OKD version is selected from upstream
+AMD64 releases, even if its ARM payload has not been built yet.
 
 Manual runs can enable the boolean `stable` input to use the same resolution
 and build path as scheduled runs. This overrides the explicit MicroShift ref,
