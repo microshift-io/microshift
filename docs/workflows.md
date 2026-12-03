@@ -72,9 +72,8 @@ stream has no stable release yet. The OKD version is selected from upstream
 AMD64 releases, even if its ARM payload has not been built yet.
 
 Manual runs can enable the boolean `stable` input to use the same resolution
-and build path as scheduled runs. This overrides the explicit MicroShift ref,
-OKD version and artifact selection, and always builds all artifacts. For
-example:
+and build path as scheduled runs. This overrides the explicit MicroShift ref
+and OKD version. For example:
 
 ```bash
 gh workflow run release.yaml --repo microshift-io/microshift \
@@ -100,10 +99,8 @@ parameters automatically as described above.
 * [OKD version tag](https://quay.io/repository/okd/scos-release?tab=tags), the
   same for all architectures
 
-The following actions are supported:
-* `packages`: Build MicroShift RPM and DEB packages
-* `bootc-image`: Build a MicroShift Bootc container image
-* `all`: Build all of the above
+Every run builds and publishes all of the supported artifacts: RPM and DEB
+packages and the Bootc container image.
 
 > Note: After the Bootc container image is built, a workflow step checks it by
 > attempting to run the container image and verifying that all the MicroShift
