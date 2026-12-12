@@ -73,4 +73,5 @@ setup, next steps for accessing MicroShift and uninstall instructions.
 * [Versioning Scheme](./docs/versioning.md)
 * [MicroShift Host Deployment](./docs/run.md)
 * [MicroShift Bootc Deployment](./docs/run-bootc.md)
+* [MicroShift Web Console](./docs/console.md)
 * [GitHub Workflows](./docs/workflows.md)
