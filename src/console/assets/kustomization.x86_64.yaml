@@ -1,0 +1,8 @@
+
+images:
+  - name: console
+    newName: quay.io/okd/scos-content
+    digest: sha256:a30cfe723c7f78955c6315c108d58da566a317f84ec78dd0e2de93b7476d8061
+  - name: haproxy-router-haproxy32
+    newName: quay.io/okd/scos-content
+    digest: sha256:ad37c90dfdfa8006b513bb5c51aad6f69f6d45427ed00043a4afd826845c8b52

@@ -1,0 +1,18 @@
+# Bridge runs with --user-auth=disabled, so every console session is served by
+# this ServiceAccount identity. The console exposes the full Kubernetes API
+# through /api/kubernetes, and the generated password in Secret/console-auth is
+# the only credential, so the identity is intentionally cluster-admin. Anyone
+# who can read that Secret can administer the cluster; rotate the password or
+# remove the microshift-console package to revoke access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: microshift-console
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: console
+    namespace: openshift-console
