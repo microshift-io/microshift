@@ -11,9 +11,7 @@ LVM_DISK="/var/lib/microshift-okd/lvmdisk.image"
 VG_NAME="myvg1"
 PODMAN_VMAJOR=4
 CONSOLE_HTTPS_PORT="${CONSOLE_HTTPS_PORT:-8443}"
-CONSOLE_HTTP_PORT="${CONSOLE_HTTP_PORT:-8080}"
-EXPOSE_CONSOLE="${EXPOSE_CONSOLE:-auto}"
-# Set by run_bootc_image(): whether the console ports and localhost DNS were configured.
+# Set by run_bootc_image(): whether the console port and localhost DNS were configured.
 CONSOLE_EXPOSED="0"
 
 function check_prerequisites() {
@@ -121,19 +119,15 @@ function run_bootc_image() {
     for device in input snd dri; do
         [ -d "/dev/${device}" ] && vol_opts="${vol_opts} --tmpfs /dev/${device}"
     done
-    local with_console="0"
-    if [ "${EXPOSE_CONSOLE}" = "1" ]; then
-        with_console="1"
-    elif [ "${EXPOSE_CONSOLE}" = "auto" ]; then
-        with_console="$(podman image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null | sed -n 's/^WITH_CONSOLE=//p' || true)"
-        with_console="${with_console:-0}"
-    fi
+    local with_console
+    with_console="$(podman image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null | sed -n 's/^WITH_CONSOLE=//p' || true)"
+    with_console="${with_console:-0}"
 
     CONSOLE_EXPOSED="${with_console}"
 
     local port_opts=""
     if [ "${with_console}" = "1" ]; then
-        port_opts="-p ${CONSOLE_HTTPS_PORT}:443 -p ${CONSOLE_HTTP_PORT}:80"
+        port_opts="-p ${CONSOLE_HTTPS_PORT}:443"
     fi
 
     # shellcheck disable=SC2086
@@ -281,14 +275,15 @@ echo "To verify that MicroShift pods are up and running, run the following comma
 echo " - sudo podman exec -it ${CONTAINER_NAME} kubectl get pods -A"
 echo
 if [ "${CONSOLE_EXPOSED}" = "1" ]; then
-    echo "Web Console (after pods are Ready):"
+    CONSOLE_URL="https://console.apps.localhost:${CONSOLE_HTTPS_PORT}/"
     if [ "${CONSOLE_HTTPS_PORT}" = "443" ]; then
-        echo " - URL:      https://console.apps.localhost/"
-    else
-        echo " - URL:      https://console.apps.localhost:${CONSOLE_HTTPS_PORT}/"
+        CONSOLE_URL="https://console.apps.localhost/"
     fi
+    CONSOLE_PASS_CMD="sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo "Web Console (after pods are Ready):"
+    echo " - URL:      ${CONSOLE_URL}"
     echo " - Username: admin"
-    echo " - Password: sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo " - Password: ${CONSOLE_PASS_CMD}"
     echo
 fi
 echo "To uninstall MicroShift, run the following command:"

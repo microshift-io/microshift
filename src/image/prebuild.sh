@@ -198,6 +198,10 @@ replace_multus_assets() {
     done
 }
 
+# Replace baseline fallback console/haproxy digests with the images from the
+# target OKD release so they track OKD_VERSION_TAG across rebases (same pattern
+# as Kindnet/Multus). On aarch64, keeps the public origin-console fallback while
+# OKD's console image is amd64-only (OKD-215).
 replace_console_assets() {
     local -r okd_url=$1
     local -r okd_releaseTag=$2
@@ -237,6 +241,7 @@ replace_console_assets() {
             '.images[$container] = $img' "${console_release_json}" >"${temp_json}"
         mv "${temp_json}" "${console_release_json}"
     done
+    rm -f "${temp_json}"
 }
 
 fix_rpm_spec() {

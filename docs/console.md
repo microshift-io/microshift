@@ -33,7 +33,7 @@ make image WITH_CONSOLE=1
 sudo IMAGE=localhost/microshift-okd TAG=latest ./src/quickstart.sh
 ```
 
-`quickstart.sh` detects `WITH_CONSOLE=1`, forwards `8443 -> 443` and `8080 -> 80` (override with `CONSOLE_HTTPS_PORT` / `CONSOLE_HTTP_PORT`), configures `dns.baseDomain: localhost`, and prints the console URL and password retrieval command:
+`quickstart.sh` detects `WITH_CONSOLE=1`, forwards `8443 -> 443` (override with `CONSOLE_HTTPS_PORT`), configures `dns.baseDomain: localhost`, and prints the console URL and password retrieval command:
 
 - **URL:** `https://console.apps.localhost:8443/`
 - **Username:** `admin`
@@ -44,10 +44,10 @@ sudo IMAGE=localhost/microshift-okd TAG=latest ./src/quickstart.sh
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
 
-With `make run`:
+With `make run` (automatically exposes `CONSOLE_HTTPS_PORT` when the image was built with `WITH_CONSOLE=1`; disable with `EXPOSE_CONSOLE_PORT=0`):
 
 ```bash
-make run EXPOSE_CONSOLE_PORT=1
+make run
 ```
 
 #### Host RPM Install (`quickrpm.sh`)
@@ -56,7 +56,7 @@ make run EXPOSE_CONSOLE_PORT=1
 sudo WITH_CONSOLE=1 ./src/quickrpm.sh
 ```
 
-`postinstall.sh` automatically opens `firewalld` ports `80/tcp` and `443/tcp` when `microshift-console` is installed.
+`postinstall.sh` automatically opens `firewalld` port `443/tcp` when `microshift-console` is installed.
 
 #### Rotating / Changing the Console Password
 

@@ -106,7 +106,6 @@ firewall-offline-cmd --zone=public --add-port=6443/tcp
 firewall-offline-cmd --zone=public --add-port=2379/tcp
 firewall-offline-cmd --zone=public --add-port=2380/tcp
 if rpm -q microshift-console &>/dev/null; then
-    firewall-offline-cmd --zone=public --add-port=80/tcp
     firewall-offline-cmd --zone=public --add-port=443/tcp
 fi
 

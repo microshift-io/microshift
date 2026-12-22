@@ -185,14 +185,17 @@ echo "MicroShift is running on the host"
 echo "LVM disk:  ${LVM_DISK}"
 echo "VG name:   ${VG_NAME}"
 echo
+KUBECONFIG_PATH="/var/lib/microshift/resources/kubeadmin/kubeconfig"
 echo "To verify that MicroShift pods are up and running, run the following command:"
-echo " - sudo kubectl get pods -A --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig"
+echo " - sudo kubectl get pods -A --kubeconfig ${KUBECONFIG_PATH}"
 echo
 if [ "${WITH_CONSOLE}" = "1" ]; then
+    CONSOLE_ROUTE_CMD="sudo kubectl -n openshift-console get route console -o jsonpath='https://{.status.ingress[0].host}' --kubeconfig ${KUBECONFIG_PATH}; echo"
+    CONSOLE_PASS_CMD="sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' --kubeconfig ${KUBECONFIG_PATH} | base64 -d; echo"
     echo "To access the MicroShift Web Console (once pods are Ready):"
-    echo " - Route:    sudo kubectl -n openshift-console get route console -o jsonpath='https://{.status.ingress[0].host}' --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig; echo"
+    echo " - Route:    ${CONSOLE_ROUTE_CMD}"
     echo " - Username: admin"
-    echo " - Password: sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig | base64 -d; echo"
+    echo " - Password: ${CONSOLE_PASS_CMD}"
     echo
 fi
 echo "To uninstall MicroShift, run the following command:"
