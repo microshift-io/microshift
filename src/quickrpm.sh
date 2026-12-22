@@ -191,10 +191,11 @@ echo " - sudo kubectl get pods -A --kubeconfig ${KUBECONFIG_PATH}"
 echo
 if [ "${WITH_CONSOLE}" = "1" ]; then
     CONSOLE_ROUTE_CMD="sudo kubectl -n openshift-console get route console -o jsonpath='https://{.status.ingress[0].host}' --kubeconfig ${KUBECONFIG_PATH}; echo"
+    CONSOLE_USER_CMD="sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.username}' --kubeconfig ${KUBECONFIG_PATH} | base64 -d; echo"
     CONSOLE_PASS_CMD="sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' --kubeconfig ${KUBECONFIG_PATH} | base64 -d; echo"
     echo "To access the MicroShift Web Console (once pods are Ready):"
     echo " - Route:    ${CONSOLE_ROUTE_CMD}"
-    echo " - Username: admin"
+    echo " - Username: ${CONSOLE_USER_CMD}"
     echo " - Password: ${CONSOLE_PASS_CMD}"
     echo
 fi

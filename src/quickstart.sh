@@ -279,10 +279,11 @@ if [ "${CONSOLE_EXPOSED}" = "1" ]; then
     if [ "${CONSOLE_HTTPS_PORT}" = "443" ]; then
         CONSOLE_URL="https://console.apps.localhost/"
     fi
+    CONSOLE_USER_CMD="sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.username}' | base64 -d; echo"
     CONSOLE_PASS_CMD="sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' | base64 -d; echo"
     echo "Web Console (after pods are Ready):"
     echo " - URL:      ${CONSOLE_URL}"
-    echo " - Username: admin"
+    echo " - Username: ${CONSOLE_USER_CMD}"
     echo " - Password: ${CONSOLE_PASS_CMD}"
     echo
 fi
