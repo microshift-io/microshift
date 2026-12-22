@@ -101,6 +101,7 @@ The following optional DEB packages are available in the repository.
 | microshift-console | OKD Web Console            | See [MicroShift Web Console](./console.md) |
 
 > Note: All of the optional packages are installed by default.
+> To access `microshift-console` remotely on DEB hosts where `ufw` is enabled by `src/deb/install.sh`, allow HTTPS traffic: `sudo ufw allow 443/tcp`.
 
 ### Start MicroShift Service
 

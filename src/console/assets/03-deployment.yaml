@@ -126,12 +126,8 @@ spec:
           image: haproxy-router-haproxy32
           imagePullPolicy: IfNotPresent
           command:
-            - haproxy
-          args:
-            - -f
-            - /etc/haproxy/haproxy.cfg
-            - -f
-            - /run/haproxy/users.cfg
+            - python3
+            - /etc/haproxy/run-proxy.py
           ports:
             - name: https
               containerPort: 8443

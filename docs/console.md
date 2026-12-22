@@ -44,10 +44,13 @@ sudo IMAGE=localhost/microshift-okd TAG=latest ./src/quickstart.sh
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
 
-With `make run` (automatically exposes `CONSOLE_HTTPS_PORT` when the image was built with `WITH_CONSOLE=1`; disable with `EXPOSE_CONSOLE_PORT=0`):
+With `make run` (automatically exposes `CONSOLE_HTTPS_PORT` when the image was built with `WITH_CONSOLE=1`; disable with `EXPOSE_CONSOLE_PORT=0`; container name defaults to `microshift-okd-1`):
 
 ```bash
 make run
+sudo podman exec -it microshift-okd-1 \
+  kubectl -n openshift-console get secret console-auth \
+  -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
 #### Host RPM Install (`quickrpm.sh`)
@@ -60,8 +63,20 @@ sudo WITH_CONSOLE=1 ./src/quickrpm.sh
 
 #### Rotating / Changing the Console Password
 
+Passwords must be 1–128 characters and use only letters, digits, `.`, `_`, `@`, `+`, or `-` (other characters are rejected by `init-auth` to prevent HAProxy config interpolation).
+
+On a host RPM install (or inside the Bootc container):
+
 ```bash
 kubectl -n openshift-console patch secret console-auth \
   -p '{"stringData":{"password":"<new-strong-password>"}}'
 kubectl -n openshift-console rollout restart deployment/console
+```
+
+From the host against a Bootc container (replace `microshift-okd` with `microshift-okd-1` when using `make run`):
+
+```bash
+sudo podman exec microshift-okd kubectl -n openshift-console patch secret console-auth \
+  -p '{"stringData":{"password":"<new-strong-password>"}}'
+sudo podman exec microshift-okd kubectl -n openshift-console rollout restart deployment/console
 ```

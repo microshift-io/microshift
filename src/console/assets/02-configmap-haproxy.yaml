@@ -148,3 +148,76 @@ data:
 
     if __name__ == "__main__":
         main()
+
+  run-proxy.py: |
+    #!/usr/bin/env python3
+    """Run HAProxy in master-worker mode and reload it (SIGUSR2) whenever the
+    mounted service-ca TLS certificate or key rotates."""
+    import hashlib
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    CERT_FILES = ("/etc/tls/private/server.pem", "/etc/tls/private/server.pem.key")
+    HAPROXY_CMD = [
+        "haproxy",
+        "-W",
+        "-f",
+        "/etc/haproxy/haproxy.cfg",
+        "-f",
+        "/run/haproxy/users.cfg",
+    ]
+    POLL_INTERVAL_SECONDS = 30
+
+
+    def tls_digest():
+        h = hashlib.sha256()
+        for path in CERT_FILES:
+            with open(path, "rb") as f:
+                h.update(f.read())
+            h.update(b"\0")
+        return h.digest()
+
+
+    def main():
+        last_digest = tls_digest()
+        proc = subprocess.Popen(HAPROXY_CMD)
+
+        def forward_signal(signum, _frame):
+            if proc.poll() is None:
+                proc.send_signal(signum)
+
+        signal.signal(signal.SIGTERM, forward_signal)
+        signal.signal(signal.SIGINT, forward_signal)
+
+        while True:
+            rc = proc.poll()
+            if rc is not None:
+                sys.exit(rc)
+
+            deadline = time.monotonic() + POLL_INTERVAL_SECONDS
+            while time.monotonic() < deadline:
+                rc = proc.poll()
+                if rc is not None:
+                    sys.exit(rc)
+                time.sleep(1)
+
+            try:
+                current_digest = tls_digest()
+            except OSError as err:
+                print(
+                    f"WARNING: unable to read TLS cert files: {err}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                continue
+
+            if current_digest != last_digest:
+                print("TLS certificate changed; reloading HAProxy (SIGUSR2)", flush=True)
+                last_digest = current_digest
+                proc.send_signal(signal.SIGUSR2)
+
+
+    if __name__ == "__main__":
+        main()
