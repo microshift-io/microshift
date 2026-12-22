@@ -145,6 +145,7 @@ The following options can be specified in the make command line using the `NAME=
 | WITH_KINDNET           | no       | 1        | OVK-K CNI is used when Kindnet is disabled
 | WITH_TOPOLVM           | no       | 1        | Enable [TopoLVM](https://github.com/topolvm/topolvm) CSI
 | WITH_OLM               | no       | 0        | Enable OLM support
+| WITH_CONSOLE           | no       | 0        | Enable the [MicroShift Web Console](./console.md)
 | EMBED_CONTAINER_IMAGES | no       | 0        | Embed all component container dependencies in Bootc images
 
 The `make image` command builds a MicroShift Bootc image based on CentOS Stream 9

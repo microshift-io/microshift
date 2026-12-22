@@ -20,6 +20,7 @@ to enable the Kindnet or OVN-K networking support.
 | microshift-networking | OVN-K CNI                  | Uninstall Kindnet to enable OVN-K |
 | microshift-topolvm    | TopoLVM CSI                | Install to enable storage support |
 | microshift-olm        | Operator Lifecycle Manager | See [Operator Hub Catalogs](https://okd.io/docs/operators/) |
+| microshift-console    | OKD Web Console            | See [MicroShift Web Console](./console.md) |
 
 #### RPMs from Releases or built locally
 
@@ -97,6 +98,7 @@ The following optional DEB packages are available in the repository.
 |--------------------|----------------------------|----------|
 | microshift-topolvm | TopoLVM CSI                | Install to enable storage support |
 | microshift-olm     | Operator Lifecycle Manager | See [Operator Hub Catalogs](https://okd.io/docs/operators/) |
+| microshift-console | OKD Web Console            | See [MicroShift Web Console](./console.md) |
 
 > Note: All of the optional packages are installed by default.
 
