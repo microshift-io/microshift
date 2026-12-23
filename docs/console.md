@@ -53,7 +53,7 @@ sudo podman exec -it microshift-okd-1 \
   -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
-> **Note:** `make run` creates the primary container as `microshift-okd-1` and automatically exposes the console HTTPS port (`8443 -> 443`) whenever the image was built with `WITH_CONSOLE=1` (override the host port with `CONSOLE_HTTPS_PORT`).
+> **Note:** With `ISOLATED_NETWORK=0` (the default), `make run` creates the primary container as `microshift-okd-1`, configures `localhost` DNS, and automatically exposes the console HTTPS port (`8443 -> 443`) whenever the image was built with `WITH_CONSOLE=1` (override the host port with `CONSOLE_HTTPS_PORT`). When `ISOLATED_NETWORK=1`, the console port is not published on the host and `localhost` DNS is not configured.
 
 #### Host RPM Install (`quickrpm.sh`)
 

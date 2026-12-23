@@ -160,14 +160,14 @@ data:
     import time
 
     CERT_FILES = ("/etc/tls/private/server.pem", "/etc/tls/private/server.pem.key")
-    HAPROXY_CMD = [
-        "haproxy",
-        "-W",
+    HAPROXY_CFG_ARGS = [
         "-f",
         "/etc/haproxy/haproxy.cfg",
         "-f",
         "/run/haproxy/users.cfg",
     ]
+    HAPROXY_CMD = ["haproxy", "-W", *HAPROXY_CFG_ARGS]
+    HAPROXY_CHECK_CMD = ["haproxy", "-c", *HAPROXY_CFG_ARGS]
     POLL_INTERVAL_SECONDS = 30
 
 
@@ -214,9 +214,17 @@ data:
                 continue
 
             if current_digest != last_digest:
+                check = subprocess.run(HAPROXY_CHECK_CMD, check=False)
+                if check.returncode != 0:
+                    print(
+                        f"WARNING: HAProxy config check failed (rc={check.returncode}); skipping reload and will retry",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    continue
                 print("TLS certificate changed; reloading HAProxy (SIGUSR2)", flush=True)
-                last_digest = current_digest
                 proc.send_signal(signal.SIGUSR2)
+                last_digest = current_digest
 
 
     if __name__ == "__main__":
