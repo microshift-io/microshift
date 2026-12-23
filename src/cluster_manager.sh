@@ -16,7 +16,6 @@ API_SERVER_PORT="${API_SERVER_PORT:-6443}"
 VG_NAME="${VG_NAME:-myvg1}"
 ISOLATED_NETWORK="${ISOLATED_NETWORK:-0}"
 EXPOSE_KUBEAPI_PORT="${EXPOSE_KUBEAPI_PORT:-0}"
-EXPOSE_CONSOLE_PORT="${EXPOSE_CONSOLE_PORT:-0}"
 CONSOLE_HTTPS_PORT="${CONSOLE_HTTPS_PORT:-8443}"
 
 if [ -z "${VG_NAME}" ]; then
@@ -170,10 +169,10 @@ _add_node() {
         mount_opts="--volume ${EXTRA_CONFIG}:/etc/microshift/config.d/api_server.yaml:ro"
     fi
     local with_console=""
-    if [ "${EXPOSE_CONSOLE_PORT}" = "1" ]; then
+    if [ "${name}" = "${NODE_BASE_NAME}1" ] && [ "${ISOLATED_NETWORK}" = "0" ]; then
         with_console="$(sudo podman image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${USHIFT_IMAGE}" 2>/dev/null | sed -n 's/^WITH_CONSOLE=//p' || true)"
     fi
-    if [ "${EXPOSE_CONSOLE_PORT}" = "1" ] && [ "${with_console}" = "1" ]; then
+    if [ "${with_console}" = "1" ]; then
         # Match the quickstart workflow: publish HTTPS and point the router at
         # localhost so *.apps.localhost resolves on the host.
         local console_dns_config="${EXTRA_CONFIG%.*}-console-dns.yaml"

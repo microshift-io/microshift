@@ -17,8 +17,7 @@ The following options can be specified in the make command line using the `NAME=
 |-------------------|----------|----------|---------
 | LVM_VOLSIZE       | no       | 1G       | TopoLVM CSI backend volume
 | ISOLATED_NETWORK    | no       | 0        | Use `--network none` podman option
-| EXPOSE_CONSOLE_PORT | no       | 1        | Publish console HTTPS port and set `localhost` baseDomain when built with `WITH_CONSOLE=1`
-| CONSOLE_HTTPS_PORT  | no       | 8443     | Host port forwarded to container port 443 when `EXPOSE_CONSOLE_PORT=1` and `WITH_CONSOLE=1`
+| CONSOLE_HTTPS_PORT  | no       | 8443     | Host port forwarded to container port 443 when built with `WITH_CONSOLE=1`
 
 This step creates a single-node MicroShift cluster. The cluster can be extended using `make add-node` to add one node at a time.
 

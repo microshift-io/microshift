@@ -1,9 +1,0 @@
-{
-  "release": {
-    "base": "upstream"
-  },
-  "images": {
-    "console": "quay.io/openshift/origin-console@sha256:149270bd6a76a3cd9cc82eecf5c65c840c6ec1fe5e0c0aa727c8b37f83a91b82",
-    "haproxy-router-haproxy32": "ghcr.io/microshift-io/okd/haproxy-router@sha256:3cba76f116b2f43ae0bf3f3548ce422ff8c87b154aa9bf0d37ee377a5cc3700a"
-  }
-}

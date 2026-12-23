@@ -26,17 +26,20 @@ The microshift package provides an OpenShift Kubernetes distribution optimized f
 
 %package console
 Summary: Web Console for MicroShift
-ExclusiveArch: x86_64 aarch64
+ExclusiveArch: x86_64
 Requires: microshift = %{version}
 
 %description console
 The microshift-console package provides the OKD Web Console manifests and HAProxy Basic Auth
 sidecar to be deployed on MicroShift.
 
+# Currently only x86_64 is supported. Following `ifarch` prevents building aarch64 RPM by not specifying the files for the aarch64 architecture.
+%ifarch x86_64
 %files console
 %dir %{_prefix}/lib/microshift/manifests.d/090-microshift-console
 %{_prefix}/lib/microshift/manifests.d/090-microshift-console/*
 %{_sysconfdir}/greenboot/check/required.d/50_microshift_console_check.sh
+%endif
 
 %package console-release-info
 Summary: Release information for Web Console for MicroShift
@@ -48,26 +51,22 @@ The microshift-console-release-info package provides release information files f
 release. These files contain the list of container image references used by the Web Console.
 
 %files console-release-info
-%{_datadir}/microshift/release/release-console-{x86_64,aarch64}.json
+%{_datadir}/microshift/release/release-console-x86_64.json
 
 %install
 # console
+# Currently only x86_64 is supported. Following `ifarch` prevents building aarch64 RPM by not specifying the files for the aarch64 architecture.
+%ifarch x86_64
 install -d -m755 %{buildroot}/%{_prefix}/lib/microshift/manifests.d/090-microshift-console
 # Copy all the manifests except the arch specific ones
 install -p -m644 assets/optional/console/0* %{buildroot}/%{_prefix}/lib/microshift/manifests.d/090-microshift-console
 install -p -m644 assets/optional/console/kustomization.yaml %{buildroot}/%{_prefix}/lib/microshift/manifests.d/090-microshift-console
-
-%ifarch x86_64
 cat assets/optional/console/kustomization.x86_64.yaml >> %{buildroot}/%{_prefix}/lib/microshift/manifests.d/090-microshift-console/kustomization.yaml
-%endif
-
-%ifarch %{arm} aarch64
-cat assets/optional/console/kustomization.aarch64.yaml >> %{buildroot}/%{_prefix}/lib/microshift/manifests.d/090-microshift-console/kustomization.yaml
-%endif
 
 install -d -m755 %{buildroot}%{_sysconfdir}/greenboot/check/required.d
 install -p -m755 packaging/greenboot/microshift-console-check.sh %{buildroot}%{_sysconfdir}/greenboot/check/required.d/50_microshift_console_check.sh
+%endif
 
 # console-release-info
 install -d -m755 %{buildroot}%{_datadir}/microshift/release
-install -p -m644 assets/optional/console/release-console-{x86_64,aarch64}.json %{buildroot}%{_datadir}/microshift/release
+install -p -m644 assets/optional/console/release-console-x86_64.json %{buildroot}%{_datadir}/microshift/release

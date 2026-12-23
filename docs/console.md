@@ -21,7 +21,7 @@ make rpm
 make image WITH_CONSOLE=1
 ```
 
-> **Note (`aarch64`):** Until [OKD-215](https://issues.redhat.com/browse/OKD-215) adds a native `arm64` `console` image to OKD, `src/image/prebuild.sh --replace-console` detects that the OKD `console` image is `amd64`-only, swaps `haproxy-router-haproxy32` to the OKD `arm64` image, and retains the public `quay.io/openshift/origin-console` `arm64` image. On `x86_64`, both images are replaced with public OKD `scos-content` images. Neither architecture requires a pull secret.
+> **Note:** The Web Console is currently supported on `x86_64` only. Support for `aarch64` will be added once [OKD-215](https://issues.redhat.com/browse/OKD-215) provides a native `arm64` OKD `console` image.
 
 ---
 
@@ -44,7 +44,7 @@ sudo IMAGE=localhost/microshift-okd TAG=latest ./src/quickstart.sh
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
 
-With `make run` (automatically exposes `CONSOLE_HTTPS_PORT` when the image was built with `WITH_CONSOLE=1`; disable with `EXPOSE_CONSOLE_PORT=0`; container name defaults to `microshift-okd-1`):
+To start a cluster with `make run` and retrieve the console password:
 
 ```bash
 make run
@@ -52,6 +52,8 @@ sudo podman exec -it microshift-okd-1 \
   kubectl -n openshift-console get secret console-auth \
   -o jsonpath='{.data.password}' | base64 -d; echo
 ```
+
+> **Note:** `make run` creates the primary container as `microshift-okd-1` and automatically exposes the console HTTPS port (`8443 -> 443`) whenever the image was built with `WITH_CONSOLE=1` (override the host port with `CONSOLE_HTTPS_PORT`).
 
 #### Host RPM Install (`quickrpm.sh`)
 

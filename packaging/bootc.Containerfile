@@ -47,6 +47,10 @@ RUN ${REPO_CONFIG_SCRIPT} -create ${USHIFT_RPM_REPO_PATH} && \
         dnf install -y microshift-multus microshift-multus-release-info ; \
     fi && \
     if [ "${WITH_CONSOLE}" = "1" ] ; then \
+        if [ "$(uname -m)" != "x86_64" ] ; then \
+            echo "ERROR: WITH_CONSOLE=1 is currently supported on x86_64 only" >&2 ; \
+            exit 1 ; \
+        fi ; \
         dnf install -y microshift-console microshift-console-release-info ; \
     fi && \
     ${REPO_CONFIG_SCRIPT} -delete && \

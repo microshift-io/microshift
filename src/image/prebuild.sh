@@ -198,13 +198,18 @@ replace_multus_assets() {
     done
 }
 
-# Replace baseline fallback console/haproxy digests with the images from the
-# target OKD release so they track OKD_VERSION_TAG across rebases (same pattern
-# as Kindnet/Multus). On aarch64, keeps the public origin-console fallback while
-# OKD's console image is amd64-only (OKD-215).
+# Replace console/haproxy image references with the digests from the target OKD
+# release so they track OKD_VERSION_TAG across rebases (same pattern as
+# Kindnet/Multus). Console is currently supported on x86_64 only (OKD-215).
 replace_console_assets() {
     local -r okd_url=$1
     local -r okd_releaseTag=$2
+
+    if [ "${ARCH}" != "x86_64" ] ; then
+        echo "ERROR: Console is currently supported on x86_64 only (got ARCH='${ARCH}')" >&2
+        exit 1
+    fi
+
     local -r console_dir="${MICROSHIFT_ROOT}/assets/optional/console"
     local -r temp_json="$(mktemp "/tmp/release-console-${ARCH}.XXXXX.json")"
 
@@ -213,22 +218,10 @@ replace_console_assets() {
 
     local -r console_release_json="${console_dir}/release-console-${ARCH}.json"
     local -r kustomization_arch_file="${console_dir}/kustomization.${ARCH}.yaml"
-    local -r expected_goarch="${UNAME_TO_GOARCH_MAP[${ARCH}]}"
 
     for container in console haproxy-router-haproxy32 ; do
         local image_with_hash
         image_with_hash=$(oc_release_info "${okd_url}" "${okd_releaseTag}" "${container}")
-
-        local img_arch
-        if ! img_arch=$(skopeo inspect --config "docker://${image_with_hash}" | jq -er '.architecture') ; then
-            echo "ERROR: [${ARCH}] cannot inspect '${container}' image '${image_with_hash}'" >&2
-            exit 1
-        fi
-        if [ "${img_arch}" != "${expected_goarch}" ] ; then
-            echo "WARNING: [${ARCH}] OKD '${container}' image '${image_with_hash}' has arch '${img_arch}' (expected '${expected_goarch}'); keeping existing reference"
-            continue
-        fi
-
         echo "[${ARCH}] Replacing '${container}' with '${image_with_hash}'"
         local image_name="${image_with_hash%%@*}"
         local image_hash="${image_with_hash##*@}"
