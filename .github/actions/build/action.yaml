@@ -32,6 +32,10 @@ inputs:
     description: Enable Multus CNI
     required: false
     default: 0
+  with-console:
+    description: Enable MicroShift Web Console
+    required: false
+    default: 0
   node-count:
     description: Number of nodes in the MicroShift cluster
     required: false
@@ -113,6 +117,7 @@ runs:
         [ "${{ inputs.isolated-network }}" = "1" ] && make_opts+=("EMBED_TEST_IMAGE=1")
         [ "${{ inputs.ovnk-networking }}"  = "1" ] && make_opts+=("WITH_KINDNET=0")
         [ "${{ inputs.with-multus }}"     = "1" ] && make_opts+=("WITH_MULTUS=1")
+        [ "${{ inputs.with-console }}"    = "1" ] && make_opts+=("WITH_CONSOLE=1")
 
         make image \
           BOOTC_IMAGE_URL="${{ inputs.bootc-image-url }}" \
@@ -146,6 +151,9 @@ runs:
         # Run a test to verify that TopoLVM is functioning properly (skip in isolated-network mode)
         if [ "${{ inputs.isolated-network }}" != "1" ]; then
           make env "CMD=./src/topolvm/tests/createWorkloads.sh"
+        fi
+        if [ "${{ inputs.with-console }}" = "1" ]; then
+          ./src/console/tests/smoke_test.sh
         fi
         for i in $(seq 2 ${{ inputs.node-count }}); do
           make add-node

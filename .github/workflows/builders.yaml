@@ -43,6 +43,7 @@ jobs:
           okd-version-tag: ${{ steps.detect-okd-version.outputs.okd-version-tag }}
           bootc-image-url: quay.io/centos-bootc/centos-bootc
           bootc-image-tag: stream10
+          with-console: 1
           node-count: 2
 
   fedora-bootc:
