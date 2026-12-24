@@ -7,6 +7,7 @@ BRANCH=${BRANCH:-main}
 TAG=${TAG:-latest}
 RPM_SOURCE=${RPM_SOURCE:-github}  # Accepted values: github, copr-nightly
 COPR_REPO=${COPR_REPO:-@microshift-io/microshift-nightly}
+WITH_CONSOLE=${WITH_CONSOLE:-0}
 
 LVM_DISK="/var/lib/microshift-okd/lvmdisk.image"
 VG_NAME="myvg1"
@@ -80,8 +81,11 @@ function download_script() {
 function install_microshift_packages() {
     # Disable weak dependencies to avoid the deployment of the microshift-networking
     # RPM, which is not necessary when microshift-kindnet RPM is installed.
-    dnf install -y --setopt=install_weak_deps=False \
-        microshift microshift-kindnet microshift-topolvm
+    local pkgs=(microshift microshift-kindnet microshift-topolvm)
+    if [ "${WITH_CONSOLE}" = "1" ]; then
+        pkgs+=(microshift-console)
+    fi
+    dnf install -y --setopt=install_weak_deps=False "${pkgs[@]}"
 }
 
 function install_rpms_copr() {
@@ -181,8 +185,19 @@ echo "MicroShift is running on the host"
 echo "LVM disk:  ${LVM_DISK}"
 echo "VG name:   ${VG_NAME}"
 echo
+KUBECONFIG_PATH="/var/lib/microshift/resources/kubeadmin/kubeconfig"
 echo "To verify that MicroShift pods are up and running, run the following command:"
-echo " - sudo kubectl get pods -A --kubeconfig /var/lib/microshift/resources/kubeadmin/kubeconfig"
+echo " - sudo kubectl get pods -A --kubeconfig ${KUBECONFIG_PATH}"
 echo
+if [ "${WITH_CONSOLE}" = "1" ]; then
+    CONSOLE_ROUTE_CMD="sudo kubectl -n openshift-console get route console -o jsonpath='https://{.status.ingress[0].host}' --kubeconfig ${KUBECONFIG_PATH}; echo"
+    CONSOLE_USER_CMD="sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.username}' --kubeconfig ${KUBECONFIG_PATH} | base64 -d; echo"
+    CONSOLE_PASS_CMD="sudo kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' --kubeconfig ${KUBECONFIG_PATH} | base64 -d; echo"
+    echo "To access the MicroShift Web Console (once pods are Ready):"
+    echo " - Route:    ${CONSOLE_ROUTE_CMD}"
+    echo " - Username: ${CONSOLE_USER_CMD}"
+    echo " - Password: ${CONSOLE_PASS_CMD}"
+    echo
+fi
 echo "To uninstall MicroShift, run the following command:"
 echo " - curl -s https://${OWNER}.github.io/${REPO}/quickclean.sh | sudo bash"

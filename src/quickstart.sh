@@ -10,6 +10,9 @@ CONTAINER_NAME="${CONTAINER_NAME:-microshift-okd}"
 LVM_DISK="/var/lib/microshift-okd/lvmdisk.image"
 VG_NAME="myvg1"
 PODMAN_VMAJOR=4
+CONSOLE_HTTPS_PORT="${CONSOLE_HTTPS_PORT:-8443}"
+# Set by run_bootc_image(): whether the console port and localhost DNS were configured.
+CONSOLE_EXPOSED="0"
 
 function check_prerequisites() {
     for tool in "$@"; do
@@ -116,14 +119,49 @@ function run_bootc_image() {
     for device in input snd dri; do
         [ -d "/dev/${device}" ] && vol_opts="${vol_opts} --tmpfs /dev/${device}"
     done
+    local with_console
+    with_console="$(podman image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${image_ref}" 2>/dev/null | sed -n 's/^WITH_CONSOLE=//p' || true)"
+    with_console="${with_console:-0}"
+
+    CONSOLE_EXPOSED="${with_console}"
+
+    local port_opts=""
+    if [ "${with_console}" = "1" ]; then
+        port_opts="-p ${CONSOLE_HTTPS_PORT}:443"
+    fi
+
     # shellcheck disable=SC2086
     podman run --privileged --rm -d \
         --replace \
         ${vol_opts} \
+        ${port_opts} \
         --name "${CONTAINER_NAME}" \
         --hostname 127.0.0.1.nip.io \
         "${image_ref}"
 
+    if [ "${with_console}" = "1" ]; then
+        # Wait for systemd dbus, set baseDomain to localhost so *.apps.localhost resolves on host
+        local dbus_ready=false
+        for _ in {1..30}; do
+            if podman exec "${CONTAINER_NAME}" systemctl is-active -q dbus.service &>/dev/null; then
+                dbus_ready=true
+                break
+            fi
+            sleep 1
+        done
+        if ! ${dbus_ready}; then
+            echo "ERROR: The container did not activate the dbus service within 30 seconds"
+            echo
+            echo "Stopping the container..."
+            podman stop "${CONTAINER_NAME}" &>/dev/null || true
+            exit 1
+        fi
+        podman exec "${CONTAINER_NAME}" bash -c '
+            mkdir -p /etc/microshift/config.d
+            printf "dns:\n  baseDomain: localhost\n" > /etc/microshift/config.d/02-dns-localhost.yaml
+            systemctl restart microshift
+        '
+    fi
     echo "Waiting for MicroShift to start"
     local -r kubeconfig="/var/lib/microshift/resources/kubeadmin/kubeconfig"
     local -r max_wait=300
@@ -236,5 +274,18 @@ echo
 echo "To verify that MicroShift pods are up and running, run the following command:"
 echo " - sudo podman exec -it ${CONTAINER_NAME} kubectl get pods -A"
 echo
+if [ "${CONSOLE_EXPOSED}" = "1" ]; then
+    CONSOLE_URL="https://console.apps.localhost:${CONSOLE_HTTPS_PORT}/"
+    if [ "${CONSOLE_HTTPS_PORT}" = "443" ]; then
+        CONSOLE_URL="https://console.apps.localhost/"
+    fi
+    CONSOLE_USER_CMD="sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.username}' | base64 -d; echo"
+    CONSOLE_PASS_CMD="sudo podman exec -it ${CONTAINER_NAME} kubectl -n openshift-console get secret console-auth -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo "Web Console (after pods are Ready):"
+    echo " - URL:      ${CONSOLE_URL}"
+    echo " - Username: ${CONSOLE_USER_CMD}"
+    echo " - Password: ${CONSOLE_PASS_CMD}"
+    echo
+fi
 echo "To uninstall MicroShift, run the following command:"
 echo " - curl -s https://${OWNER}.github.io/${REPO}/quickclean.sh | sudo CONTAINER_NAME=${CONTAINER_NAME} bash"
